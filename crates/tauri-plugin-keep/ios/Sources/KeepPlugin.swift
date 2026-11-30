@@ -1,3 +1,4 @@
+import DeviceCheck
 import Foundation
 import Security
 import Tauri
@@ -13,6 +14,23 @@ struct SetArgs: Decodable {
 
 struct Kept: Encodable {
   let value: String?
+}
+
+struct CheckArgs: Decodable {
+  /// `sha256(challenge)`, base64, from the Rust side.
+  let hash: String
+}
+
+struct Attested: Encodable {
+  let kind = "attest"
+  let keyId: String
+  /// Only in the first answer of a key. A nil one is left out, never null.
+  let attestation: String?
+  let assertion: String
+}
+
+struct Unavailable: Encodable {
+  let kind = "unavailable"
 }
 
 /// One Keychain item a key, this device only and never synchronized, so it
@@ -80,6 +98,151 @@ class KeepPlugin: Plugin {
       invoke.resolve()
     } else {
       invoke.reject("The Keychain refused the removal (\(status))")
+    }
+  }
+  // MARK: The device mark
+
+  /// Under services of their own, so `get` can never read them.
+  private let markService = (Bundle.main.bundleIdentifier ?? "app") + ".keep-mark"
+  private let attestService = (Bundle.main.bundleIdentifier ?? "app") + ".keep-attest"
+  /// Two first calls at once make one mark, not two different ones.
+  private let first = NSLock()
+
+  private func item(_ service: String, _ account: String) -> [String: Any] {
+    [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: service,
+      kSecAttrAccount as String: account,
+      kSecAttrSynchronizable as String: kCFBooleanFalse as Any,
+    ]
+  }
+
+  /// The text kept in an item, nil when there is none, and the status.
+  private func read(_ service: String, _ account: String) -> (OSStatus, String?) {
+    var ask = item(service, account)
+    ask[kSecReturnData as String] = true
+    ask[kSecMatchLimit as String] = kSecMatchLimitOne
+    var found: CFTypeRef?
+    let status = SecItemCopyMatching(ask as CFDictionary, &found)
+    guard status == errSecSuccess, let data = found as? Data else { return (status, nil) }
+    return (status, String(data: data, encoding: .utf8))
+  }
+
+  private func add(_ service: String, _ account: String, _ value: String) -> OSStatus {
+    var fields = item(service, account)
+    fields[kSecValueData as String] = Data(value.utf8)
+    fields[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+    return SecItemAdd(fields as CFDictionary, nil)
+  }
+
+  /// 16 random bytes, hex, made at the first call and kept after a
+  /// reinstall. Nil while the Keychain is locked, before the first unlock
+  /// after a restart: the app asks again later.
+  @objc public func markRaw(_ invoke: Invoke) {
+    first.lock()
+    defer { first.unlock() }
+    let (status, kept) = read(markService, "mark")
+    if let kept {
+      invoke.resolve(Kept(value: kept))
+      return
+    }
+    guard status == errSecItemNotFound else {
+      invoke.resolve(Kept(value: nil))
+      return
+    }
+    var bytes = [UInt8](repeating: 0, count: 16)
+    guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else {
+      invoke.resolve(Kept(value: nil))
+      return
+    }
+    let raw = bytes.map { String(format: "%02x", $0) }.joined()
+    let added = add(markService, "mark", raw)
+    if added == errSecSuccess {
+      invoke.resolve(Kept(value: raw))
+    } else if added == errSecDuplicateItem {
+      invoke.resolve(Kept(value: read(markService, "mark").1))
+    } else {
+      invoke.resolve(Kept(value: nil))
+    }
+  }
+
+  // MARK: DeviceCheck and App Attest
+
+  /// A DeviceCheck token, base64, or nil where DeviceCheck is not supported,
+  /// such as in the Simulator.
+  @objc public func deviceCheckToken(_ invoke: Invoke) {
+    guard DCDevice.current.isSupported else {
+      invoke.resolve(Kept(value: nil))
+      return
+    }
+    DCDevice.current.generateToken { token, error in
+      if let token {
+        invoke.resolve(Kept(value: token.base64EncodedString()))
+      } else {
+        invoke.reject("DeviceCheck gave no token (\(error?.localizedDescription ?? "no reason"))")
+      }
+    }
+  }
+
+  /// `unavailable` only where App Attest is not supported. Every other
+  /// failure rejects, because a failure may pass on the next try.
+  @objc public func deviceCheck(_ invoke: Invoke) {
+    guard let args = try? invoke.parseArgs(CheckArgs.self),
+      let hash = Data(base64Encoded: args.hash)
+    else {
+      invoke.reject("deviceCheck needs a hash")
+      return
+    }
+    let service = DCAppAttestService.shared
+    guard service.isSupported else {
+      invoke.resolve(Unavailable())
+      return
+    }
+    guard let keyId = read(attestService, "key").1 else {
+      attestNewKey(service, hash, invoke)
+      return
+    }
+    service.generateAssertion(keyId, clientDataHash: hash) { assertion, error in
+      if let assertion {
+        invoke.resolve(
+          Attested(keyId: keyId, attestation: nil, assertion: assertion.base64EncodedString()))
+      } else if (error as? DCError)?.code == .invalidKey {
+        // A restore or a reinstall can drop the key: make a new one.
+        SecItemDelete(self.item(self.attestService, "key") as CFDictionary)
+        self.attestNewKey(service, hash, invoke)
+      } else {
+        invoke.reject("App Attest gave no assertion (\(error?.localizedDescription ?? "no reason"))")
+      }
+    }
+  }
+
+  /// Makes a key, attests it and signs the same hash with it. The key is
+  /// kept only once all three steps passed.
+  private func attestNewKey(_ service: DCAppAttestService, _ hash: Data, _ invoke: Invoke) {
+    service.generateKey { keyId, error in
+      guard let keyId else {
+        invoke.reject("App Attest made no key (\(error?.localizedDescription ?? "no reason"))")
+        return
+      }
+      service.attestKey(keyId, clientDataHash: hash) { attestation, error in
+        guard let attestation else {
+          invoke.reject("App Attest gave no attestation (\(error?.localizedDescription ?? "no reason"))")
+          return
+        }
+        service.generateAssertion(keyId, clientDataHash: hash) { assertion, error in
+          guard let assertion else {
+            invoke.reject("App Attest gave no assertion (\(error?.localizedDescription ?? "no reason"))")
+            return
+          }
+          SecItemDelete(self.item(self.attestService, "key") as CFDictionary)
+          _ = self.add(self.attestService, "key", keyId)
+          invoke.resolve(
+            Attested(
+              keyId: keyId,
+              attestation: attestation.base64EncodedString(),
+              assertion: assertion.base64EncodedString()))
+        }
+      }
     }
   }
 }

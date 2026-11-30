@@ -711,7 +711,10 @@ if (supported) {
 ## `tauri-plugin-keep`
 
 Keeps a few small text values on an iPhone or iPad after the app is deleted,
-so a reinstall on the same device reads them back. Each value is a Keychain
+marks a device so a reinstall reads the same mark, and asks App Attest or Play
+Integrity whether the app runs as published on a real device.
+
+The values: a reinstall on the same device reads them back. Each value is a Keychain
 item, saved as "after first unlock, this device only" and never
 synchronized: it stays on this device, out of iCloud and out of a backup
 moved to another phone. Erasing the device removes it.
@@ -742,6 +745,76 @@ import { invoke } from "@tauri-apps/api/core";
 await invoke("plugin:keep|set", { key: "kept", value: JSON.stringify(state) });
 const kept = await invoke<string | null>("plugin:keep|get", { key: "kept" });
 await invoke("plugin:keep|remove", { key: "kept" });
+```
+
+### The device mark
+
+`mark` answers 32 hex characters that stay the same for this app on this
+device after an uninstall and a reinstall, or `null` when the device cannot
+give one now. It is `sha256(salt + raw)`, cut to 32 characters. The raw value
+never leaves the plugin:
+
+| Platform | Raw value |
+|---|---|
+| iOS, iPadOS | 16 random bytes in a Keychain item of its own, made at the first call |
+| macOS | 16 random bytes in the login Keychain, made at the first call |
+| Android 8.0 and later | `ANDROID_ID`, which stays the same for one signing key on one device and user |
+| Elsewhere | none: `null` |
+
+`get` cannot read the iOS mark item. Two first calls at the same moment make
+one item. Before the first unlock after a restart, the iOS Keychain is locked
+and `mark` answers `null`: ask again later. Erasing the device, or a new
+signing key on Android, gives a new mark.
+
+### The device check
+
+`device_check { challenge }` asks the platform whether this is the app as
+published, on a real device. Both checks sign `sha256(challenge)`, so put
+everything the answer must be bound to into the challenge.
+
+| Platform | Answer |
+|---|---|
+| iOS, iPadOS | `{ kind: "attest", keyId, attestation?, assertion }` from App Attest |
+| Android | `{ kind: "integrity", token }` from a Play Integrity standard request |
+| No such check | `{ kind: "unavailable" }` |
+
+On iOS the first call makes an App Attest key, attests it and signs with it,
+so the answer holds `attestation`. Later calls send only a new `assertion`
+from the same key. If iOS drops the key, the next call makes a new one and
+sends a new `attestation`. The app needs the
+`com.apple.developer.devicecheck.appattest-environment` entitlement.
+
+On Android, a phone without Google Play answers `unavailable`. Name the
+Google Cloud project that is linked to the app in Play Console:
+
+```rust
+app.handle().plugin(
+    tauri_plugin_keep::Builder::new()
+        .mark_salt("my-app-mark:")
+        .cloud_project_number(123_456_789_012)
+        .build(),
+)?;
+```
+
+`unavailable` means only that the platform has no such check: the Simulator,
+a Mac, a phone without Google Play. Any failure that may pass on a later try,
+such as no network, throws instead.
+
+`device_check_token` answers a DeviceCheck token, base64, on iOS, for a
+server that reads or sets the device's two DeviceCheck bits. `null` elsewhere.
+
+### The install referrer
+
+`install_referrer` answers the `ref` field of the Play install referrer, such
+as `AB12CD34` for a Play link that ends in
+`&referrer=ref%3DAB12CD34`. It reads Play once after an install. Later calls
+answer `null`. A phone without Play answers `null` and reads again on the next
+call. Elsewhere it answers `null`.
+
+```ts
+const mark = await invoke<string | null>("plugin:keep|mark");
+const check = await invoke("plugin:keep|device_check", { challenge: `${serverChallenge}:${mark}` });
+const ref = await invoke<string | null>("plugin:keep|install_referrer");
 ```
 
 ## `tauri-plugin-vault`
