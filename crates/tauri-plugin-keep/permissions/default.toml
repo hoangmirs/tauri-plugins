@@ -1,3 +1,11 @@
 [default]
-description = "Read, write and remove the values this app keeps"
-permissions = ["allow-get", "allow-set", "allow-remove"]
+description = "Read, write and remove the values this app keeps, read the device mark, ask for a device check and read the install referrer"
+permissions = [
+  "allow-get",
+  "allow-set",
+  "allow-remove",
+  "allow-mark",
+  "allow-device-check-token",
+  "allow-device-check",
+  "allow-install-referrer",
+]

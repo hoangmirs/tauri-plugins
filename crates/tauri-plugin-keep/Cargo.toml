@@ -1,20 +1,25 @@
 [package]
 name = "tauri-plugin-keep"
-description = "Tauri plugin that keeps a few small values on an iPhone or iPad after the app is deleted"
-version.workspace = true
+description = "Tauri plugin that keeps small values after the app is deleted, marks a device across reinstalls, and asks App Attest or Play Integrity"
+version = "0.1.0-alpha.2"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 documentation = "https://docs.rs/tauri-plugin-keep"
 readme = "../../README.md"
-keywords = ["tauri", "tauri-plugin", "ios", "keychain", "storage"]
+keywords = ["tauri", "tauri-plugin", "keychain", "app-attest", "play-integrity"]
 categories = ["gui"]
 links = "tauri-plugin-keep"
 
 [dependencies]
+base64 = "0.23.1"
 serde_json.workspace = true
+sha2 = "0.11.3"
 tauri.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = "3.7.0"
 
 [build-dependencies]
 tauri-plugin = { version = "2.6.3", features = ["build"] }

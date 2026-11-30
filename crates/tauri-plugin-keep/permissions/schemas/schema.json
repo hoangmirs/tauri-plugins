@@ -295,6 +295,30 @@
       "type": "string",
       "oneOf": [
         {
+          "description": "Enables the device_check command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-device-check",
+          "markdownDescription": "Enables the device_check command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the device_check command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-device-check",
+          "markdownDescription": "Denies the device_check command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the device_check_token command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-device-check-token",
+          "markdownDescription": "Enables the device_check_token command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the device_check_token command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-device-check-token",
+          "markdownDescription": "Denies the device_check_token command without any pre-configured scope."
+        },
+        {
           "description": "Enables the get command without any pre-configured scope.",
           "type": "string",
           "const": "allow-get",
@@ -305,6 +329,30 @@
           "type": "string",
           "const": "deny-get",
           "markdownDescription": "Denies the get command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the install_referrer command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-install-referrer",
+          "markdownDescription": "Enables the install_referrer command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the install_referrer command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-install-referrer",
+          "markdownDescription": "Denies the install_referrer command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the mark command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-mark",
+          "markdownDescription": "Enables the mark command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the mark command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-mark",
+          "markdownDescription": "Denies the mark command without any pre-configured scope."
         },
         {
           "description": "Enables the remove command without any pre-configured scope.",
@@ -331,10 +379,10 @@
           "markdownDescription": "Denies the set command without any pre-configured scope."
         },
         {
-          "description": "Read, write and remove the values this app keeps\n#### This default permission set includes:\n\n- `allow-get`\n- `allow-set`\n- `allow-remove`",
+          "description": "Read, write and remove the values this app keeps, read the device mark, ask for a device check and read the install referrer\n#### This default permission set includes:\n\n- `allow-get`\n- `allow-set`\n- `allow-remove`\n- `allow-mark`\n- `allow-device-check-token`\n- `allow-device-check`\n- `allow-install-referrer`",
           "type": "string",
           "const": "default",
-          "markdownDescription": "Read, write and remove the values this app keeps\n#### This default permission set includes:\n\n- `allow-get`\n- `allow-set`\n- `allow-remove`"
+          "markdownDescription": "Read, write and remove the values this app keeps, read the device mark, ask for a device check and read the install referrer\n#### This default permission set includes:\n\n- `allow-get`\n- `allow-set`\n- `allow-remove`\n- `allow-mark`\n- `allow-device-check-token`\n- `allow-device-check`\n- `allow-install-referrer`"
         }
       ]
     }
