@@ -1,5 +1,5 @@
-//! `tauri-plugin-keep`: keeps a few small text values on an iPhone or iPad
-//! after the app is deleted, gives each device one mark that stays the same
+//! `tauri-plugin-keep`: keeps a few small text values on an iPhone, an iPad
+//! or an Android phone after the app is deleted, gives each device one mark that stays the same
 //! after a reinstall, and asks the platform whether the app runs unmodified on
 //! a real device.
 //!
@@ -10,14 +10,24 @@
 //! not document that promise, so treat a missing value as a fresh install.
 //! Erasing the device removes them.
 //!
+//! On Android each value is deflated and split over Block Store entries, with
+//! a header that holds the chunk count and a CRC-32. Block Store keeps data
+//! across a reinstall only when the phone's Google backup is on. It holds 16
+//! entries of at most 1024 bytes each, key included, so a value that does not
+//! fit after compression is refused with an error that starts with `too large`.
+//! A value whose chunks do not match its header (a write the app stopped in
+//! the middle) reads as `null`. A phone without Play services, or with one too
+//! old for Block Store, keeps nothing: `get` answers `null` and the others do
+//! nothing, so a caller never waits on a store that cannot answer.
+//!
 //! Values:
 //!
 //! - `get { key }` → the value, or `null` when nothing is kept under `key`
 //! - `set { key, value }` → keeps `value` under `key`, in place of any older one
 //! - `remove { key }` → forgets `key`; forgetting a key that is not there is fine
 //!
-//! Everywhere but iOS, `get` answers `null` and the others do nothing. Android
-//! has its own way back after a reinstall: Auto Backup restores the app's data.
+//! Everywhere but iOS and Android, `get` answers `null` and the others do
+//! nothing.
 //!
 //! The device:
 //!
@@ -259,7 +269,7 @@ fn text_of(answer: &serde_json::Value) -> Option<String> {
         .map(str::to_owned)
 }
 
-#[cfg(target_os = "ios")]
+#[cfg(mobile)]
 #[tauri::command]
 async fn get<R: Runtime>(app: tauri::AppHandle<R>, key: String) -> Result<Option<String>, String> {
     check_key(&key)?;
@@ -270,7 +280,7 @@ async fn get<R: Runtime>(app: tauri::AppHandle<R>, key: String) -> Result<Option
         .map(str::to_owned))
 }
 
-#[cfg(target_os = "ios")]
+#[cfg(mobile)]
 #[tauri::command]
 async fn set<R: Runtime>(
     app: tauri::AppHandle<R>,
@@ -288,7 +298,7 @@ async fn set<R: Runtime>(
     .map(|_| ())
 }
 
-#[cfg(target_os = "ios")]
+#[cfg(mobile)]
 #[tauri::command]
 async fn remove<R: Runtime>(app: tauri::AppHandle<R>, key: String) -> Result<(), String> {
     check_key(&key)?;
@@ -297,7 +307,7 @@ async fn remove<R: Runtime>(app: tauri::AppHandle<R>, key: String) -> Result<(),
         .map(|_| ())
 }
 
-#[cfg(not(target_os = "ios"))]
+#[cfg(not(mobile))]
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)] // Tauri hands command arguments over by value.
 fn get(key: String) -> Result<Option<String>, String> {
@@ -305,7 +315,7 @@ fn get(key: String) -> Result<Option<String>, String> {
     Ok(None)
 }
 
-#[cfg(not(target_os = "ios"))]
+#[cfg(not(mobile))]
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)] // Tauri hands command arguments over by value.
 fn set(key: String, value: String) -> Result<(), String> {
@@ -313,7 +323,7 @@ fn set(key: String, value: String) -> Result<(), String> {
     check_value(&value)
 }
 
-#[cfg(not(target_os = "ios"))]
+#[cfg(not(mobile))]
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)] // Tauri hands command arguments over by value.
 fn remove(key: String) -> Result<(), String> {

@@ -23,6 +23,7 @@ android {
 dependencies {
   implementation(project(":tauri-android"))
   implementation("com.android.installreferrer:installreferrer:2.2")
+  implementation("com.google.android.gms:play-services-auth-blockstore:16.4.0")
   implementation("com.google.android.play:integrity:1.6.0")
   testImplementation("junit:junit:4.13.2")
 }

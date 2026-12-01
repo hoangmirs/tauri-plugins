@@ -710,7 +710,8 @@ if (supported) {
 
 ## `tauri-plugin-keep`
 
-Keeps a few small text values on an iPhone or iPad after the app is deleted,
+Keeps a few small text values on an iPhone, an iPad or an Android phone after
+the app is deleted,
 marks a device so a reinstall reads the same mark, and asks App Attest or Play
 Integrity whether the app runs as published on a real device.
 
@@ -723,8 +724,17 @@ iOS keeps an app's Keychain items when the app is deleted, and apps have
 relied on that for years. Apple does not document it, so read a missing value
 as a fresh install, never as an error.
 
-Everywhere but iOS, `get` answers `null` and `set` and `remove` do nothing.
-On Android, Auto Backup already restores an app's data after a reinstall.
+On Android each value is deflated and split over Block Store entries, with a
+header that holds the chunk count and a CRC-32. Block Store keeps the values
+across a reinstall only when the phone's Google backup is on (Settings >
+Google > Backup). It holds 16 entries of at most 1024 bytes each, key
+included, so a value that does not fit after compression is refused with an
+error that starts with `too large`. A value cut off by a write the app
+stopped reads as `null`. A phone without Play services, or with one too old
+for Block Store, keeps nothing: `get` answers `null` and `set` and `remove`
+do nothing.
+
+Everywhere else, `get` answers `null` and `set` and `remove` do nothing.
 
 A key is 1 to 64 letters, digits, `.`, `-` or `_`. A value is at most 64 KiB
 of text. The Keychain is for small items.
