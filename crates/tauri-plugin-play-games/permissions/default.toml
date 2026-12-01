@@ -1,0 +1,3 @@
+[default]
+description = "Sign in to Play Games and read and write the game's one save"
+permissions = ["allow-status", "allow-connect", "allow-read", "allow-write"]

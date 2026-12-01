@@ -708,6 +708,67 @@ if (supported) {
 }
 ```
 
+## `tauri-plugin-play-games`
+
+The Play Games sign-in and one saved game on Android, so a game's save
+follows the player's Google account to a reinstall and a new phone. Built on
+Play Games Services v2 (`play-services-games-v2` 22.1.0). On iOS and a
+desktop, `status` and `connect` answer `"none"`, `read` answers nothing and
+`write` rejects.
+
+Play Games starts at the first command, not when the app opens. On a phone
+where the player never used Play Games with this game, that first command
+shows Google's "Select a Play Games profile" sheet and then "Sign-in is now
+automatic". After that, sign-in needs no screen, also after a reinstall. Saved
+games ask for no separate Drive consent.
+
+| Command | Answers |
+|---|---|
+| `status` | `{ state }`: `"in"`, `"out"` or `"none"` (no Play services) |
+| `connect` | Shows the sign-in, then `{ state }` as `status` |
+| `read { name }` | `{ text, at, other }`. `text` is missing for a save never written. `other` is set when two phones wrote at once |
+| `write { name, text }` | `{ at }`, or rejects with `conflict` |
+
+A conflict is never settled by the plugin. `read` answers both copies, and
+the next `write` of that name settles the conflict with the text the app
+merged. A `write` that meets a conflict it was not told about rejects with
+`conflict`: read again, merge, and write.
+
+### Setup
+
+1. In Play Console, set up Play Games Services for the app, turn on Saved
+   games, and add an Android credential for each signing key (Play app
+   signing, upload, debug).
+2. Put the Play Games project ID in the app's manifest, as a string resource:
+
+```xml
+<!-- res/values/strings.xml -->
+<string name="game_services_project_id" translatable="false">123456789012</string>
+<!-- AndroidManifest.xml, inside <application> -->
+<meta-data
+    android:name="com.google.android.gms.games.APP_ID"
+    android:value="@string/game_services_project_id" />
+```
+
+3. Register the plugin and allow its commands:
+
+```rust
+#[cfg(target_os = "android")]
+app.handle().plugin(tauri_plugin_play_games::init())?;
+```
+
+Add `play-games:default` to a capability for Android.
+
+### Use (TypeScript)
+
+```ts
+import { invoke } from "@tauri-apps/api/core";
+
+const { state } = await invoke<{ state: string }>("plugin:play-games|status");
+const save = await invoke<{ text?: string; at?: number; other?: string }>("plugin:play-games|read", { name: "save" });
+await invoke("plugin:play-games|write", { name: "save", text: JSON.stringify(data) });
+```
+
 ## `tauri-plugin-keep`
 
 Keeps a few small text values on an iPhone, an iPad or an Android phone after
