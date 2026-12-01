@@ -12,13 +12,36 @@ import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
 import com.android.installreferrer.api.InstallReferrerClient
 import com.android.installreferrer.api.InstallReferrerStateListener
+import com.google.android.gms.auth.blockstore.Blockstore
+import com.google.android.gms.auth.blockstore.BlockstoreClient
+import com.google.android.gms.auth.blockstore.DeleteBytesRequest
+import com.google.android.gms.auth.blockstore.RetrieveBytesRequest
+import com.google.android.gms.auth.blockstore.StoreBytesData
+import com.google.android.gms.common.ConnectionResult
+import com.google.android.gms.common.GoogleApiAvailability
+import com.google.android.gms.common.api.ApiException
+import com.google.android.gms.common.api.CommonStatusCodes
+import com.google.android.gms.tasks.Tasks
 import com.google.android.play.core.integrity.IntegrityManagerFactory
 import com.google.android.play.core.integrity.StandardIntegrityException
 import com.google.android.play.core.integrity.StandardIntegrityManager.PrepareIntegrityTokenRequest
 import com.google.android.play.core.integrity.StandardIntegrityManager.StandardIntegrityTokenProvider
 import com.google.android.play.core.integrity.StandardIntegrityManager.StandardIntegrityTokenRequest
 import com.google.android.play.core.integrity.model.StandardIntegrityErrorCode
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+
+@InvokeArg
+class KeyArgs {
+  lateinit var key: String
+}
+
+@InvokeArg
+class SetArgs {
+  lateinit var key: String
+  lateinit var value: String
+}
 
 @InvokeArg
 class CheckArgs {
@@ -27,13 +50,84 @@ class CheckArgs {
   var cloudProjectNumber: Long = 0
 }
 
-/** The device mark's raw value, the Play install referrer and the Play
- *  Integrity check. Values stay with the iOS side: Android's Auto Backup
- *  brings an app's data back after a reinstall. */
+/** Values in Block Store, the device mark's raw value, the Play install
+ *  referrer and the Play Integrity check. */
 @TauriPlugin
 class KeepPlugin(private val activity: Activity) : Plugin(activity) {
   private val prefs = activity.getSharedPreferences("dev.hoangmirs.keep", Context.MODE_PRIVATE)
   private var provider: StandardIntegrityTokenProvider? = null
+
+  /** One thread, so two writes of a key never mix their chunks. */
+  private val store = Executors.newSingleThreadExecutor()
+  private val blockstore by lazy { Blockstore.getClient(activity.applicationContext) }
+
+  @Command
+  fun get(invoke: Invoke) {
+    val args = invoke.parseArgs(KeyArgs::class.java)
+    onStore(invoke, nothing = { invoke.resolve(value(null)) }) {
+      val keys = Chunks.keysOf(args.key, BlockstoreClient.MAX_ENTRY_COUNT)
+      val found = Tasks.await(blockstore.retrieveBytes(RetrieveBytesRequest.Builder().setKeys(keys).build()))
+      val entries = found.blockstoreDataMap.mapValues { it.value.bytes }
+      invoke.resolve(value(Chunks.unpack(args.key, entries)))
+    }
+  }
+
+  /** The chunks first and the header last, then the chunks no longer used.
+   *  Each with cloud backup: without it, a reinstall finds nothing. */
+  @Command
+  fun set(invoke: Invoke) {
+    val args = invoke.parseArgs(SetArgs::class.java)
+    onStore(invoke, nothing = { invoke.resolve() }) {
+      val entries =
+        try {
+          Chunks.pack(args.key, args.value, BlockstoreClient.MAX_SIZE, BlockstoreClient.MAX_ENTRY_COUNT)
+        } catch (e: Chunks.TooLarge) {
+          invoke.reject("too large for Block Store")
+          return@onStore
+        }
+      for ((name, bytes) in entries.entries.sortedBy { it.key == args.key }) {
+        val data = StoreBytesData.Builder().setKey(name).setBytes(bytes).setShouldBackupToCloud(true).build()
+        Tasks.await(blockstore.storeBytes(data))
+      }
+      val unused = Chunks.keysOf(args.key, BlockstoreClient.MAX_ENTRY_COUNT) - entries.keys
+      Tasks.await(blockstore.deleteBytes(DeleteBytesRequest.Builder().setKeys(unused).build()))
+      invoke.resolve()
+    }
+  }
+
+  @Command
+  fun remove(invoke: Invoke) {
+    val args = invoke.parseArgs(KeyArgs::class.java)
+    onStore(invoke, nothing = { invoke.resolve() }) {
+      val keys = Chunks.keysOf(args.key, BlockstoreClient.MAX_ENTRY_COUNT)
+      Tasks.await(blockstore.deleteBytes(DeleteBytesRequest.Builder().setKeys(keys).build()))
+      invoke.resolve()
+    }
+  }
+
+  /** Runs `work` off the main thread. A phone with no Play services, or one
+   *  too old for Block Store, keeps nothing and answers `nothing`: the app then
+   *  runs as on a platform with no store, and a purchase never waits on it. */
+  private fun onStore(invoke: Invoke, nothing: () -> Unit, work: () -> Unit) {
+    store.execute {
+      if (GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(activity) != ConnectionResult.SUCCESS) {
+        nothing()
+        return@execute
+      }
+      try {
+        work()
+      } catch (e: ExecutionException) {
+        val cause = e.cause
+        if (cause is ApiException && cause.statusCode == CommonStatusCodes.API_NOT_CONNECTED) {
+          nothing()
+        } else {
+          invoke.reject("Block Store refused (${cause?.message ?: e.message})")
+        }
+      } catch (e: Exception) {
+        invoke.reject("Block Store refused (${e.message})")
+      }
+    }
+  }
 
   private fun value(v: String?): JSObject = JSObject().apply { if (!v.isNullOrEmpty()) put("value", v) }
 
