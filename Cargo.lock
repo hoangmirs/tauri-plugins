@@ -2954,6 +2954,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "tauri-plugin-play-games"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "serde_json",
+ "tauri",
+ "tauri-plugin",
+]
+
+[[package]]
 name = "tauri-plugin-posthog-anon"
 version = "0.1.0-alpha.3"
 dependencies = [
