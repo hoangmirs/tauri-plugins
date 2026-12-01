@@ -1,9 +1,13 @@
 //! `tauri-plugin-play-games`: the Play Games sign-in and one saved game, on
 //! Android.
 //!
+//! - `start { on }` says whether Play Games starts at the next launch. It
+//!   starts at launch or not at all, and once started it signs the player in
+//!   by itself, which can show Google's sheets. Off until the app turns it on.
 //! - `status` answers `{ state }`: `"in"` when Play Games signed the player
-//!   in, `"out"` when it did not, and `"none"` when the phone cannot (no Play
-//!   services, or not Android).
+//!   in, `"out"` when it did not, `"off"` when it did not start at this
+//!   launch, and `"none"` when the phone cannot (no Play services, or not
+//!   Android).
 //! - `connect` shows the Play Games sign-in and answers `{ state }` as
 //!   `status` does.
 //! - `read { name }` answers `{ text, at, other }`: the save's text, or `null`
@@ -37,6 +41,14 @@ async fn call<R: Runtime>(
         .run_mobile_plugin_async::<serde_json::Value>(method, args)
         .await
         .map_err(|e| e.to_string())
+}
+
+#[cfg(target_os = "android")]
+#[tauri::command]
+async fn start<R: Runtime>(app: tauri::AppHandle<R>, on: bool) -> Result<(), String> {
+    call(&app, "start", serde_json::json!({ "on": on }))
+        .await
+        .map(|_| ())
 }
 
 #[cfg(target_os = "android")]
@@ -77,6 +89,12 @@ async fn write<R: Runtime>(
 
 #[cfg(not(target_os = "android"))]
 #[tauri::command]
+fn start(on: bool) {
+    let _ = on;
+}
+
+#[cfg(not(target_os = "android"))]
+#[tauri::command]
 fn status() -> serde_json::Value {
     serde_json::json!({ "state": "none" })
 }
@@ -106,7 +124,9 @@ fn write(name: String, text: String) -> Result<(), String> {
 #[must_use]
 pub fn init<R: Runtime>() -> TauriPlugin<R> {
     Builder::new("play-games")
-        .invoke_handler(tauri::generate_handler![status, connect, read, write])
+        .invoke_handler(tauri::generate_handler![
+            start, status, connect, read, write
+        ])
         .setup(|_app, _api| {
             #[cfg(target_os = "android")]
             {

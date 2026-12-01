@@ -319,6 +319,18 @@
           "markdownDescription": "Denies the read command without any pre-configured scope."
         },
         {
+          "description": "Enables the start command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-start",
+          "markdownDescription": "Enables the start command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the start command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-start",
+          "markdownDescription": "Denies the start command without any pre-configured scope."
+        },
+        {
           "description": "Enables the status command without any pre-configured scope.",
           "type": "string",
           "const": "allow-status",
@@ -343,10 +355,10 @@
           "markdownDescription": "Denies the write command without any pre-configured scope."
         },
         {
-          "description": "Sign in to Play Games and read and write the game's one save\n#### This default permission set includes:\n\n- `allow-status`\n- `allow-connect`\n- `allow-read`\n- `allow-write`",
+          "description": "Start Play Games, sign in to Play Games and read and write the game's one save\n#### This default permission set includes:\n\n- `allow-start`\n- `allow-status`\n- `allow-connect`\n- `allow-read`\n- `allow-write`",
           "type": "string",
           "const": "default",
-          "markdownDescription": "Sign in to Play Games and read and write the game's one save\n#### This default permission set includes:\n\n- `allow-status`\n- `allow-connect`\n- `allow-read`\n- `allow-write`"
+          "markdownDescription": "Start Play Games, sign in to Play Games and read and write the game's one save\n#### This default permission set includes:\n\n- `allow-start`\n- `allow-status`\n- `allow-connect`\n- `allow-read`\n- `allow-write`"
         }
       ]
     }
