@@ -716,15 +716,20 @@ Play Games Services v2 (`play-services-games-v2` 22.1.0). On iOS and a
 desktop, `status` and `connect` answer `"none"`, `read` answers nothing and
 `write` rejects.
 
-Play Games starts at the first command, not when the app opens. On a phone
-where the player never used Play Games with this game, that first command
-shows Google's "Select a Play Games profile" sheet and then "Sign-in is now
-automatic". After that, sign-in needs no screen, also after a reinstall. Saved
-games ask for no separate Drive consent.
+Play Games starts only when the app asks for it. Started, it signs the player
+in by itself as the app opens, and on a phone where the player never used
+Play Games with this game, that shows Google's "Select a Play Games profile"
+sheet and then "Sign-in is now automatic". So the plugin removes the
+library's `PlayGamesInitProvider`, which starts it at every launch, and its
+own provider starts it only after the app called `start { on: true }` at an
+earlier launch. It cannot start later in a launch: a late start answers every
+call with DEVELOPER_ERROR (10). After the first sign-in, no screen shows, also
+after a reinstall. Saved games ask for no separate Drive consent.
 
 | Command | Answers |
 |---|---|
-| `status` | `{ state }`: `"in"`, `"out"` or `"none"` (no Play services) |
+| `start { on }` | Nothing. Play Games starts at the next launch, or stops starting |
+| `status` | `{ state }`: `"in"`, `"out"`, `"off"` (not started at this launch) or `"none"` (no Play services) |
 | `connect` | Shows the sign-in, then `{ state }` as `status` |
 | `read { name }` | `{ text, at, other }`. `text` is missing for a save never written. `other` is set when two phones wrote at once |
 | `write { name, text }` | `{ at }`, or rejects with `conflict` |

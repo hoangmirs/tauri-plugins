@@ -1,1 +1,18 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" />
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+  <application>
+    <!-- The library's provider starts Play Games at every launch, and Play
+         Games then signs the player in by itself, which shows Google's
+         profile sheet to a player who never used it. StartProvider starts it
+         only when the app asked for it (`start`). -->
+    <provider
+        android:name="com.google.android.gms.games.provider.PlayGamesInitProvider"
+        android:authorities="${applicationId}.playgamesinitprovider"
+        tools:node="remove" />
+    <provider
+        android:name="dev.hoangmirs.playgames.StartProvider"
+        android:authorities="${applicationId}.playgamesstart"
+        android:exported="false"
+        android:initOrder="99" />
+  </application>
+</manifest>

@@ -12,13 +12,17 @@ import com.google.android.gms.common.GoogleApiAvailability
 import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.games.GamesClientStatusCodes
 import com.google.android.gms.games.PlayGames
-import com.google.android.gms.games.PlayGamesSdk
 import com.google.android.gms.games.SnapshotsClient
 import com.google.android.gms.games.snapshot.Snapshot
 import com.google.android.gms.games.snapshot.SnapshotMetadataChange
 import com.google.android.gms.tasks.Tasks
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
+
+@InvokeArg
+class StartArgs {
+  var on: Boolean = false
+}
 
 @InvokeArg
 class ReadArgs {
@@ -43,22 +47,34 @@ class PlayGamesPlugin(private val activity: Activity) : Plugin(activity) {
    *  settles it with the text the app merged. */
   private val conflicts = mutableMapOf<String, SnapshotsClient.SnapshotConflict>()
 
-  private val ready: Boolean by lazy {
-    val ok = GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(activity) == ConnectionResult.SUCCESS
-    if (ok) PlayGamesSdk.initialize(activity.applicationContext)
-    ok
+  private val usable =
+    GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(activity) == ConnectionResult.SUCCESS
+  private val started get() = StartProvider.started
+
+  /** Whether Play Games starts at the next launch (`StartProvider`). */
+  @Command
+  fun start(invoke: Invoke) {
+    val args = invoke.parseArgs(StartArgs::class.java)
+    work.execute {
+      StartProvider.want(activity, args.on)
+      invoke.resolve()
+    }
   }
+
+  private val ready get() = usable && started
 
   @Command
   fun status(invoke: Invoke) {
-    if (!ready) return invoke.resolve(state("none"))
+    if (!usable) return invoke.resolve(state("none"))
+    if (!started) return invoke.resolve(state("off"))
     run(invoke) { invoke.resolve(state(if (Tasks.await(signIn.isAuthenticated).isAuthenticated) "in" else "out")) }
   }
 
   /** Shows the sign-in. A player who closes it stays out. */
   @Command
   fun connect(invoke: Invoke) {
-    if (!ready) return invoke.resolve(state("none"))
+    if (!usable) return invoke.resolve(state("none"))
+    if (!started) return invoke.resolve(state("off"))
     run(invoke) { invoke.resolve(state(if (Tasks.await(signIn.signIn()).isAuthenticated) "in" else "out")) }
   }
 
