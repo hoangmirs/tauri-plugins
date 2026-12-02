@@ -37,8 +37,10 @@
 //! - `device_check { challenge }` → `{ kind: "attest", keyId, attestation?, assertion }`
 //!   on iOS (App Attest), `{ kind: "integrity", token }` on Android (Play
 //!   Integrity, standard request), or `{ kind: "unavailable" }` where the
-//!   platform has no such check. Both sign `sha256(challenge)`. A failure that
-//!   may pass later throws, and never answers `unavailable`.
+//!   platform has no such check. Both sign `sha256(challenge + ":" + mark)`,
+//!   with the plugin's own mark, so the page cannot pick the mark. A challenge
+//!   holds no `:`. A failure that may pass later, such as no mark yet, throws,
+//!   and never answers `unavailable`.
 //! - `install_referrer` → the `ref` value of the Play install referrer, on
 //!   Android, at the first call after an install. `null` after that and elsewhere.
 //!
@@ -115,7 +117,7 @@ pub fn check_value(value: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// A challenge is 1 to `CHALLENGE_MAX` bytes.
+/// A challenge is 1 to `CHALLENGE_MAX` bytes, with no `:`.
 ///
 /// # Errors
 /// Says why a challenge is refused.
@@ -123,7 +125,18 @@ pub fn check_challenge(challenge: &str) -> Result<(), String> {
     if challenge.is_empty() || challenge.len() > CHALLENGE_MAX {
         return Err(format!("a challenge is 1 to {CHALLENGE_MAX} bytes"));
     }
+    // A caller from 0.1.0-alpha.4 or before still passes `challenge:mark`.
+    // Taking it would sign `challenge:mark:mark`, which no server accepts.
+    if challenge.contains(':') {
+        return Err("a challenge holds no ':': the plugin adds the mark itself".into());
+    }
     Ok(())
+}
+
+/// The text `device_check` signs: `challenge:mark`.
+#[must_use]
+pub fn signed_text(challenge: &str, mark: &str) -> String {
+    format!("{challenge}:{mark}")
 }
 
 /// A cloud name is 1 to `CLOUD_NAME_MAX` letters, digits, `.`, `-` or `_`,
@@ -459,17 +472,22 @@ fn remove(key: String) -> Result<(), String> {
     check_key(&key)
 }
 
-#[tauri::command]
+/// This device's mark, or `None` when the device cannot give one now.
 #[allow(clippy::unused_async)] // Async everywhere, so the phones can wait for their native side.
-async fn mark<R: Runtime>(app: tauri::AppHandle<R>) -> Result<Option<String>, String> {
+async fn device_mark<R: Runtime>(app: &tauri::AppHandle<R>) -> Result<Option<String>, String> {
     let salt = app.state::<Options>().mark_salt.clone();
     #[cfg(mobile)]
-    let raw = text_of(&ask(&app, "markRaw", serde_json::json!({})).await?);
+    let raw = text_of(&ask(app, "markRaw", serde_json::json!({})).await?);
     #[cfg(target_os = "macos")]
     let raw = mac::raw(&format!("{}.keep-mark", app.config().identifier));
     #[cfg(not(any(mobile, target_os = "macos")))]
     let raw: Option<String> = None;
     Ok(raw.and_then(|r| mark_of(&salt, &r)))
+}
+
+#[tauri::command]
+async fn mark<R: Runtime>(app: tauri::AppHandle<R>) -> Result<Option<String>, String> {
+    device_mark(&app).await
 }
 
 #[tauri::command]
@@ -495,7 +513,13 @@ async fn device_check<R: Runtime>(
     challenge: String,
 ) -> Result<serde_json::Value, String> {
     check_challenge(&challenge)?;
-    let hash = challenge_hash(&challenge);
+    #[cfg(mobile)]
+    let hash = {
+        let mark = device_mark(&app)
+            .await?
+            .ok_or("no device mark now: ask again later")?;
+        challenge_hash(&signed_text(&challenge, &mark))
+    };
     #[cfg(target_os = "ios")]
     let answer = ask(&app, "deviceCheck", serde_json::json!({ "hash": hash })).await?;
     #[cfg(target_os = "android")]
@@ -513,7 +537,7 @@ async fn device_check<R: Runtime>(
     };
     #[cfg(not(mobile))]
     let answer = {
-        let _ = (app, hash);
+        let _ = app;
         serde_json::json!({ "kind": "unavailable" })
     };
     check_answer(&answer)?;

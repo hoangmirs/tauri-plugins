@@ -845,8 +845,15 @@ signing key on Android, gives a new mark.
 ### The device check
 
 `device_check { challenge }` asks the platform whether this is the app as
-published, on a real device. Both checks sign `sha256(challenge)`, so put
-everything the answer must be bound to into the challenge.
+published, on a real device. Both checks sign `sha256(challenge + ":" + mark)`.
+The plugin reads the mark itself, the same one `mark` answers, so the page
+cannot sign for another device. Pass only the server's challenge. A challenge
+with a `:` in it is refused, so a caller that still adds the mark fails at
+once. When the device gives no mark now, `device_check` throws.
+
+A server checks the answer against `challenge + ":" + mark`, with the mark the
+app sent it. Before 0.1.0-alpha.5 the page built that text, and a changed page
+could sign any mark.
 
 | Platform | Answer |
 |---|---|
@@ -889,7 +896,7 @@ call. Elsewhere it answers `null`.
 
 ```ts
 const mark = await invoke<string | null>("plugin:keep|mark");
-const check = await invoke("plugin:keep|device_check", { challenge: `${serverChallenge}:${mark}` });
+const check = await invoke("plugin:keep|device_check", { challenge: serverChallenge });
 const ref = await invoke<string | null>("plugin:keep|install_referrer");
 ```
 
