@@ -1,7 +1,7 @@
 [package]
 name = "tauri-plugin-share-file"
 description = "Tauri plugin that opens Android's share sheet for one file"
-version.workspace = true
+version = "0.1.0-alpha.2"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

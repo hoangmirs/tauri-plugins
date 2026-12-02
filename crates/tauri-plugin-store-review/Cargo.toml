@@ -1,7 +1,7 @@
 [package]
 name = "tauri-plugin-store-review"
 description = "Tauri plugin that asks the phone to show its own App Store or Google Play rating prompt"
-version.workspace = true
+version = "0.1.0-alpha.2"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

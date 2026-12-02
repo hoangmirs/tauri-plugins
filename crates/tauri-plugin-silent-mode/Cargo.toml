@@ -1,7 +1,7 @@
 [package]
 name = "tauri-plugin-silent-mode"
 description = "Tauri plugin that tells an app whether the phone is set to silent or vibrate, and when that changes"
-version.workspace = true
+version = "0.1.0-alpha.2"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
