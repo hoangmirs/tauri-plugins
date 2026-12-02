@@ -1,7 +1,7 @@
 [package]
 name = "tauri-plugin-vault"
 description = "Tauri plugin that keeps a value signed by a key on the device, so an edit made outside the app fails its check"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

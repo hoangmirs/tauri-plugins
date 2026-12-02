@@ -1083,7 +1083,7 @@ one key name to another.
 ### Setup (Rust)
 
 ```toml
-tauri-plugin-vault = "=0.1.0-alpha.2"
+tauri-plugin-vault = "=0.1.0-alpha.3"
 ```
 
 ```rust
@@ -1341,7 +1341,7 @@ without the capability.
 ### Setup (Rust)
 
 ```toml
-tauri-plugin-sign-in = "=0.1.0-alpha.1"
+tauri-plugin-sign-in = "=0.1.0-alpha.2"
 ```
 
 ```rust
@@ -1881,6 +1881,10 @@ calls it. Setup, the deploy and GrowthBook's settings are in
 [`packages/remote-settings-hub/README.md`](packages/remote-settings-hub/README.md).
 
 ## Development
+
+Each Android library sets its JVM target in `kotlin { compilerOptions { } }`,
+so the app needs the Kotlin Gradle plugin 2.0 or later. Kotlin 2.3 and later
+refuse the older `kotlinOptions` block.
 
 ```bash
 cargo fmt --check

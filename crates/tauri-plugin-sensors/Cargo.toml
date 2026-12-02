@@ -1,7 +1,7 @@
 [package]
 name = "tauri-plugin-sensors"
 description = "Tauri plugin that reads a phone's motion and compass heading, and holds the screen's rotation"
-version.workspace = true
+version = "0.1.0-alpha.2"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
