@@ -1,6 +1,6 @@
 ## Default Permission
 
-Read, write and remove the values this app keeps, read the device mark, ask for a device check and read the install referrer
+Read, write and remove the values this app keeps, read the device mark, ask for a device check, read the install referrer, and read and write the cloud copy
 
 #### This default permission set includes the following:
 
@@ -11,6 +11,11 @@ Read, write and remove the values this app keeps, read the device mark, ask for 
 - `allow-device-check-token`
 - `allow-device-check`
 - `allow-install-referrer`
+- `allow-cloud-status`
+- `allow-cloud-get`
+- `allow-cloud-set`
+- `allow-register-listener`
+- `allow-remove-listener`
 
 ## Permission Table
 
@@ -20,6 +25,84 @@ Read, write and remove the values this app keeps, read the device mark, ask for 
 <th>Description</th>
 </tr>
 
+
+<tr>
+<td>
+
+`keep:allow-cloud-get`
+
+</td>
+<td>
+
+Enables the cloud_get command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`keep:deny-cloud-get`
+
+</td>
+<td>
+
+Denies the cloud_get command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`keep:allow-cloud-set`
+
+</td>
+<td>
+
+Enables the cloud_set command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`keep:deny-cloud-set`
+
+</td>
+<td>
+
+Denies the cloud_set command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`keep:allow-cloud-status`
+
+</td>
+<td>
+
+Enables the cloud_status command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`keep:deny-cloud-status`
+
+</td>
+<td>
+
+Denies the cloud_status command without any pre-configured scope.
+
+</td>
+</tr>
 
 <tr>
 <td>
@@ -154,6 +237,32 @@ Denies the mark command without any pre-configured scope.
 <tr>
 <td>
 
+`keep:allow-register-listener`
+
+</td>
+<td>
+
+Enables the register_listener command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`keep:deny-register-listener`
+
+</td>
+<td>
+
+Denies the register_listener command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `keep:allow-remove`
 
 </td>
@@ -173,6 +282,32 @@ Enables the remove command without any pre-configured scope.
 <td>
 
 Denies the remove command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`keep:allow-remove-listener`
+
+</td>
+<td>
+
+Enables the remove_listener command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`keep:deny-remove-listener`
+
+</td>
+<td>
+
+Denies the remove_listener command without any pre-configured scope.
 
 </td>
 </tr>

@@ -1,7 +1,7 @@
 [package]
 name = "tauri-plugin-keep"
 description = "Tauri plugin that keeps small values after the app is deleted (Keychain on iOS, Block Store on Android), marks a device across reinstalls, and asks App Attest or Play Integrity"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -20,6 +20,8 @@ tauri.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 security-framework = "3.7.0"
+# The Mac waits on Swift's answer through a oneshot; see `src/cloud_mac.rs`.
+tokio = { workspace = true, features = ["sync"] }
 
 [build-dependencies]
 tauri-plugin = { version = "2.6.3", features = ["build"] }
@@ -27,5 +29,15 @@ tauri-plugin = { version = "2.6.3", features = ["build"] }
 [dev-dependencies]
 tauri = { workspace = true, features = ["test"] }
 
-[lints]
-workspace = true
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+tokio = { workspace = true, features = ["sync", "rt"] }
+
+# The workspace's lints, except `unsafe_code`: the workspace forbids it, and
+# the Mac's call into Swift over the C ABI needs it. `deny` keeps it out of
+# everything but `src/cloud_mac.rs`, which allows it.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = "warn"
+pedantic = "warn"

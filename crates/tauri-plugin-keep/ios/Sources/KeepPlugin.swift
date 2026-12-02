@@ -2,6 +2,7 @@ import DeviceCheck
 import Foundation
 import Security
 import Tauri
+import WebKit
 
 struct KeyArgs: Decodable {
   let key: String
@@ -37,6 +38,14 @@ struct Unavailable: Encodable {
 /// stays when the app is deleted and never leaves the phone.
 class KeepPlugin: Plugin {
   private let service = (Bundle.main.bundleIdentifier ?? "app") + ".keep"
+  private var accountWatch: NSObjectProtocol?
+
+  public override func load(webview: WKWebView) {
+    guard #available(iOS 15.0, *) else { return }
+    accountWatch = Cloud.watch { [weak self] in
+      self?.trigger("cloudChange", data: ["reason": "account"])
+    }
+  }
 
   private func query(_ key: String) -> [String: Any] {
     [
@@ -242,6 +251,47 @@ class KeepPlugin: Plugin {
               attestation: attestation.base64EncodedString(),
               assertion: assertion.base64EncodedString()))
         }
+      }
+    }
+  }
+}
+
+// MARK: The cloud copy
+
+extension KeepPlugin {
+  // The cloud's async calls begin at iOS 15. Below it there is no cloud.
+
+  @objc public func cloudStatus(_ invoke: Invoke) {
+    guard #available(iOS 15.0, *) else { return invoke.resolve(CloudStatus(account: "none")) }
+    Task { invoke.resolve(await Cloud.status()) }
+  }
+
+  @objc public func cloudGet(_ invoke: Invoke) {
+    guard let args = try? invoke.parseArgs(CloudNameArgs.self) else {
+      invoke.reject("cloud_get needs a name")
+      return
+    }
+    guard #available(iOS 15.0, *) else { return invoke.resolve(CloudRead(value: nil, tag: nil)) }
+    Task {
+      do {
+        invoke.resolve(try await Cloud.get(args.name))
+      } catch {
+        invoke.reject((error as? CloudFailure)?.reason ?? error.localizedDescription)
+      }
+    }
+  }
+
+  @objc public func cloudSet(_ invoke: Invoke) {
+    guard let args = try? invoke.parseArgs(CloudSetArgs.self) else {
+      invoke.reject("cloud_set needs a name and a value")
+      return
+    }
+    guard #available(iOS 15.0, *) else { return invoke.resolve(CloudSaved(tag: nil)) }
+    Task {
+      do {
+        invoke.resolve(try await Cloud.set(args.name, args.value, args.tag))
+      } catch {
+        invoke.reject((error as? CloudFailure)?.reason ?? error.localizedDescription)
       }
     }
   }

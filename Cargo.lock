@@ -2923,7 +2923,7 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-keep"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "base64 0.23.1",
  "security-framework",
@@ -2931,6 +2931,7 @@ dependencies = [
  "sha2 0.11.3",
  "tauri",
  "tauri-plugin",
+ "tokio",
 ]
 
 [[package]]
