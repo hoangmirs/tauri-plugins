@@ -893,6 +893,50 @@ const check = await invoke("plugin:keep|device_check", { challenge: `${serverCha
 const ref = await invoke<string | null>("plugin:keep|install_referrer");
 ```
 
+### The cloud copy (iOS and macOS)
+
+`cloud_get` and `cloud_set` keep one text a name in the private `CloudKit`
+database of the app's first iCloud container, in an encrypted field. The copy
+follows the player's Apple account to each iPhone, iPad and Mac, and never
+reaches the app's own servers. The cloud is off until the app turns it on:
+
+```rust
+app.handle().plugin(tauri_plugin_keep::Builder::new().cloud(true).build())?;
+```
+
+Turn it on only in a build whose entitlements name a container
+(`com.apple.developer.icloud-services` with `CloudKit`, and
+`com.apple.developer.icloud-container-identifiers`). On an iOS device a cloud
+command in a build without one ends the app. In the Simulator and on macOS the
+plugin reads its own entitlements first, so an unsigned Simulator build or a
+Developer ID copy answers as if the cloud were off.
+
+| Command | Answer |
+|---|---|
+| `cloud_status` | `{ account }`: `in`, `wait` (signed in, but the store cannot answer now), `out` (no account) or `none` (no cloud) |
+| `cloud_get { name }` | `{ value, tag }`. Both are `null` when nothing is kept under `name`. |
+| `cloud_set { name, value, tag }` | `{ tag }` |
+
+Each record is saved only over the copy the app read last. Pass the `tag` of
+the last read or write, or `null` when the app found no record. When the
+server holds a newer copy, `cloud_set` fails with `conflict`: read again,
+merge, and write with the new tag.
+
+A cloud command fails with a message that starts with `conflict`,
+`too large`, `full` (the account's storage is full), `offline` or `out`, or
+with `cloud: ` and Apple's text. A name is 1 to 128 letters, digits, `.`, `-`
+or `_`, and does not start with `_`. A value is at most 900 KiB. A name of
+`players` is saved as record type `Players`, and every other name as `Kept`.
+
+The event `cloudChange` (`{ reason: "account" }`) comes when the device's
+iCloud account changes. Listen with `addPluginListener("keep", "cloudChange", …)`.
+
+Before a release, deploy the schema to production in CloudKit Console. The
+field is `text`, an encrypted string, on both record types.
+
+Everywhere else, and wherever the cloud is off, `cloud_status` answers
+`none`, `cloud_get` answers two `null`s and `cloud_set` keeps nothing.
+
 ## `tauri-plugin-vault`
 
 Keeps a small text value that an edit made outside the app cannot change

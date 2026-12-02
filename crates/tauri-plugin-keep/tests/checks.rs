@@ -84,3 +84,51 @@ fn only_the_known_answer_shapes_pass() {
     assert!(check_answer(&json!({ "kind": "integrity" })).is_err());
     assert!(check_answer(&json!({ "kind": "error" })).is_err());
 }
+
+#[test]
+fn a_cloud_name_is_a_record_name_cloudkit_takes() {
+    use tauri_plugin_keep::{check_cloud_name, CLOUD_NAME_MAX};
+    assert!(check_cloud_name("players").is_ok());
+    assert!(check_cloud_name("kept-0f3a9c2e7b6d4a18").is_ok());
+    assert!(check_cloud_name(&"n".repeat(CLOUD_NAME_MAX)).is_ok());
+    assert!(check_cloud_name("").is_err());
+    assert!(check_cloud_name(&"n".repeat(CLOUD_NAME_MAX + 1)).is_err());
+    assert!(check_cloud_name("has space").is_err());
+    // CloudKit keeps names that start with an underscore for itself.
+    assert!(check_cloud_name("_kept").is_err());
+}
+
+#[test]
+fn a_cloud_value_past_the_limit_is_refused_as_too_large() {
+    use tauri_plugin_keep::{check_cloud_value, CLOUD_VALUE_MAX};
+    assert!(check_cloud_value(&"v".repeat(CLOUD_VALUE_MAX)).is_ok());
+    let refused = check_cloud_value(&"v".repeat(CLOUD_VALUE_MAX + 1)).unwrap_err();
+    assert!(refused.starts_with("too large"), "{refused}");
+}
+
+#[test]
+fn each_account_status_becomes_in_wait_or_out() {
+    use tauri_plugin_keep::account_of;
+    assert_eq!(account_of("available"), "in");
+    assert_eq!(account_of("temporarilyUnavailable"), "wait");
+    assert_eq!(account_of("couldNotDetermine"), "wait");
+    assert_eq!(account_of("noAccount"), "out");
+    assert_eq!(account_of("restricted"), "out");
+    // A Mac copy signed with no CloudKit entitlement has no cloud at all.
+    assert_eq!(account_of("none"), "none");
+    // A status a later system adds must never let the app write.
+    assert_eq!(account_of("somethingNew"), "wait");
+}
+
+#[test]
+fn only_a_read_with_a_value_and_its_tag_or_neither_passes() {
+    use serde_json::json;
+    use tauri_plugin_keep::check_cloud_read;
+    assert!(check_cloud_read(&json!({ "value": null, "tag": null })).is_ok());
+    assert!(check_cloud_read(&json!({ "value": "{}", "tag": "t1" })).is_ok());
+    // A record with no text yet still has a tag: the next write must carry it.
+    assert!(check_cloud_read(&json!({ "value": null, "tag": "t1" })).is_ok());
+    assert!(check_cloud_read(&json!({ "value": "{}", "tag": null })).is_err());
+    assert!(check_cloud_read(&json!({ "value": 3, "tag": "t1" })).is_err());
+    assert!(check_cloud_read(&json!({})).is_err());
+}

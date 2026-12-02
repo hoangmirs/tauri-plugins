@@ -295,6 +295,42 @@
       "type": "string",
       "oneOf": [
         {
+          "description": "Enables the cloud_get command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-cloud-get",
+          "markdownDescription": "Enables the cloud_get command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the cloud_get command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-cloud-get",
+          "markdownDescription": "Denies the cloud_get command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the cloud_set command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-cloud-set",
+          "markdownDescription": "Enables the cloud_set command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the cloud_set command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-cloud-set",
+          "markdownDescription": "Denies the cloud_set command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the cloud_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-cloud-status",
+          "markdownDescription": "Enables the cloud_status command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the cloud_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-cloud-status",
+          "markdownDescription": "Denies the cloud_status command without any pre-configured scope."
+        },
+        {
           "description": "Enables the device_check command without any pre-configured scope.",
           "type": "string",
           "const": "allow-device-check",
@@ -355,6 +391,18 @@
           "markdownDescription": "Denies the mark command without any pre-configured scope."
         },
         {
+          "description": "Enables the register_listener command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-register-listener",
+          "markdownDescription": "Enables the register_listener command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the register_listener command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-register-listener",
+          "markdownDescription": "Denies the register_listener command without any pre-configured scope."
+        },
+        {
           "description": "Enables the remove command without any pre-configured scope.",
           "type": "string",
           "const": "allow-remove",
@@ -365,6 +413,18 @@
           "type": "string",
           "const": "deny-remove",
           "markdownDescription": "Denies the remove command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the remove_listener command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-remove-listener",
+          "markdownDescription": "Enables the remove_listener command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the remove_listener command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-remove-listener",
+          "markdownDescription": "Denies the remove_listener command without any pre-configured scope."
         },
         {
           "description": "Enables the set command without any pre-configured scope.",
@@ -379,10 +439,10 @@
           "markdownDescription": "Denies the set command without any pre-configured scope."
         },
         {
-          "description": "Read, write and remove the values this app keeps, read the device mark, ask for a device check and read the install referrer\n#### This default permission set includes:\n\n- `allow-get`\n- `allow-set`\n- `allow-remove`\n- `allow-mark`\n- `allow-device-check-token`\n- `allow-device-check`\n- `allow-install-referrer`",
+          "description": "Read, write and remove the values this app keeps, read the device mark, ask for a device check, read the install referrer, and read and write the cloud copy\n#### This default permission set includes:\n\n- `allow-get`\n- `allow-set`\n- `allow-remove`\n- `allow-mark`\n- `allow-device-check-token`\n- `allow-device-check`\n- `allow-install-referrer`\n- `allow-cloud-status`\n- `allow-cloud-get`\n- `allow-cloud-set`\n- `allow-register-listener`\n- `allow-remove-listener`",
           "type": "string",
           "const": "default",
-          "markdownDescription": "Read, write and remove the values this app keeps, read the device mark, ask for a device check and read the install referrer\n#### This default permission set includes:\n\n- `allow-get`\n- `allow-set`\n- `allow-remove`\n- `allow-mark`\n- `allow-device-check-token`\n- `allow-device-check`\n- `allow-install-referrer`"
+          "markdownDescription": "Read, write and remove the values this app keeps, read the device mark, ask for a device check, read the install referrer, and read and write the cloud copy\n#### This default permission set includes:\n\n- `allow-get`\n- `allow-set`\n- `allow-remove`\n- `allow-mark`\n- `allow-device-check-token`\n- `allow-device-check`\n- `allow-install-referrer`\n- `allow-cloud-status`\n- `allow-cloud-get`\n- `allow-cloud-set`\n- `allow-register-listener`\n- `allow-remove-listener`"
         }
       ]
     }

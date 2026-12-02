@@ -41,6 +41,31 @@
 //!   may pass later throws, and never answers `unavailable`.
 //! - `install_referrer` → the `ref` value of the Play install referrer, on
 //!   Android, at the first call after an install. `null` after that and elsewhere.
+//!
+//! The cloud copy, on iOS and macOS, once the app turns it on with
+//! [`Builder::cloud`]: one text a name, in the private `CloudKit` database of
+//! the app's first iCloud container, in an encrypted field. It follows the
+//! player's Apple account to every device, and never reaches the app's own
+//! servers.
+//!
+//! - `cloud_status` → `{ account }`: `in`, `wait` (signed in, but `CloudKit`
+//!   cannot answer now), `out` (no account) or `none` (no cloud here). See
+//!   [`account_of`].
+//! - `cloud_get { name }` → `{ value, tag }`, both `null` when nothing is kept
+//!   under `name`.
+//! - `cloud_set { name, value, tag }` → `{ tag }`. `tag` is the one the last
+//!   read or write gave, or `null` when the app saw no record. A save over a
+//!   newer copy fails with `conflict`: read again, merge, and write.
+//!
+//! A cloud command fails with a message that starts with `conflict`,
+//! `too large`, `full` (the account's storage), `offline` or `out`, or with
+//! `cloud: ` and Apple's text. The event `cloudChange` (`{ reason: "account" }`)
+//! comes when the device's iCloud account changes.
+//!
+//! Everywhere else, and wherever the app did not turn the cloud on,
+//! `cloud_status` answers `none`, `cloud_get` answers two `null`s and
+//! `cloud_set` keeps nothing. On macOS a build signed with no `CloudKit`
+//! entitlement (a Developer ID copy) answers the same.
 
 use sha2::{Digest, Sha256};
 use tauri::plugin::{Builder as PluginBuilder, TauriPlugin};
@@ -57,6 +82,10 @@ pub const MARK_LEN: usize = 32;
 pub const CHALLENGE_MAX: usize = 1024;
 /// The salt of a mark when the app names none.
 pub const DEFAULT_MARK_SALT: &str = "keep-mark:";
+/// The longest cloud name, in bytes. `CloudKit` takes 255.
+pub const CLOUD_NAME_MAX: usize = 128;
+/// The largest cloud value, in bytes. A `CloudKit` record holds 1 MB in all.
+pub const CLOUD_VALUE_MAX: usize = 900 * 1024;
 
 /// A key is 1 to `KEY_MAX` letters, digits, `.`, `-` or `_`.
 ///
@@ -93,6 +122,67 @@ pub fn check_value(value: &str) -> Result<(), String> {
 pub fn check_challenge(challenge: &str) -> Result<(), String> {
     if challenge.is_empty() || challenge.len() > CHALLENGE_MAX {
         return Err(format!("a challenge is 1 to {CHALLENGE_MAX} bytes"));
+    }
+    Ok(())
+}
+
+/// A cloud name is 1 to `CLOUD_NAME_MAX` letters, digits, `.`, `-` or `_`,
+/// and does not start with `_`, which `CloudKit` keeps for itself.
+///
+/// # Errors
+/// Says why a name is refused.
+pub fn check_cloud_name(name: &str) -> Result<(), String> {
+    if name.is_empty() || name.len() > CLOUD_NAME_MAX {
+        return Err(format!("a cloud name is 1 to {CLOUD_NAME_MAX} characters"));
+    }
+    if name.starts_with('_')
+        || !name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+    {
+        return Err("a cloud name is letters, digits, '.', '-' or '_', not first '_'".into());
+    }
+    Ok(())
+}
+
+/// A cloud value is at most `CLOUD_VALUE_MAX` bytes of text.
+///
+/// # Errors
+/// Starts with `too large`, as `CloudKit`'s own refusal does.
+pub fn check_cloud_value(value: &str) -> Result<(), String> {
+    if value.len() > CLOUD_VALUE_MAX {
+        return Err(format!(
+            "too large: a cloud value is at most {CLOUD_VALUE_MAX} bytes"
+        ));
+    }
+    Ok(())
+}
+
+/// `in`, `wait` or `out`, from the name of a `CKAccountStatus` case. A case
+/// this crate does not know is `wait`, so the app never writes on a guess.
+#[must_use]
+pub fn account_of(status: &str) -> &'static str {
+    match status {
+        "available" => "in",
+        "noAccount" | "restricted" => "out",
+        "none" => "none",
+        _ => "wait",
+    }
+}
+
+/// A read is `{ value, tag }`: a value always comes with its tag. A tag with
+/// no value is a record with no text yet.
+///
+/// # Errors
+/// Says what is wrong with the answer.
+pub fn check_cloud_read(answer: &serde_json::Value) -> Result<(), String> {
+    let field = |k: &str| match answer.get(k) {
+        Some(serde_json::Value::Null) => Ok(false),
+        Some(serde_json::Value::String(_)) => Ok(true),
+        _ => Err(format!("a cloud read gave no text or null for {k}")),
+    };
+    if field("value")? && !field("tag")? {
+        return Err("a cloud read gave a value with no tag".into());
     }
     Ok(())
 }
@@ -168,6 +258,9 @@ struct Options {
     // Read on Android only.
     #[allow(dead_code)]
     cloud_project_number: Option<u64>,
+    // Read on iOS and macOS only.
+    #[allow(dead_code)]
+    cloud: bool,
 }
 
 /// Registers the plugin with the app's own settings.
@@ -179,6 +272,7 @@ impl Default for Builder {
         Self(Options {
             mark_salt: DEFAULT_MARK_SALT.to_owned(),
             cloud_project_number: None,
+            cloud: false,
         })
     }
 }
@@ -205,22 +299,57 @@ impl Builder {
         self
     }
 
+    /// Turns on the cloud copy. Turn it on only in a build whose entitlements
+    /// name a `CloudKit` container: on an iOS device, the first cloud command of
+    /// a build without one ends the app. The Simulator and macOS check first.
+    #[must_use]
+    pub fn cloud(mut self, on: bool) -> Self {
+        self.0.cloud = on;
+        self
+    }
+
     /// The plugin: the Swift side on iOS, the Kotlin side on Android, the
     /// Keychain on macOS, and commands that keep nothing everywhere else.
     #[must_use]
     pub fn build<R: Runtime>(self) -> TauriPlugin<R> {
         let options = self.0;
-        PluginBuilder::new("keep")
-            .invoke_handler(tauri::generate_handler![
-                get,
-                set,
-                remove,
-                mark,
-                device_check_token,
-                device_check,
-                install_referrer
-            ])
+        let builder = PluginBuilder::new("keep");
+        // A mobile plugin's listeners belong to the core, so only the Mac
+        // lists its own.
+        #[cfg(target_os = "macos")]
+        let builder = builder.invoke_handler(tauri::generate_handler![
+            get,
+            set,
+            remove,
+            mark,
+            device_check_token,
+            device_check,
+            install_referrer,
+            cloud_status,
+            cloud_get,
+            cloud_set,
+            cloud_mac::register_listener,
+            cloud_mac::remove_listener
+        ]);
+        #[cfg(not(target_os = "macos"))]
+        let builder = builder.invoke_handler(tauri::generate_handler![
+            get,
+            set,
+            remove,
+            mark,
+            device_check_token,
+            device_check,
+            install_referrer,
+            cloud_status,
+            cloud_get,
+            cloud_set
+        ]);
+        builder
             .setup(move |app, _api| {
+                #[cfg(target_os = "macos")]
+                if options.cloud {
+                    cloud_mac::watch();
+                }
                 app.manage(options);
                 #[cfg(target_os = "ios")]
                 app.manage(Native(_api.register_ios_plugin(init_plugin_keep)?));
@@ -404,6 +533,93 @@ async fn install_referrer<R: Runtime>(app: tauri::AppHandle<R>) -> Result<Option
         Ok(None)
     }
 }
+
+/// Whether the app turned the cloud on. Where no platform has one, never.
+fn cloud_on<R: Runtime>(app: &tauri::AppHandle<R>) -> bool {
+    #[cfg(any(target_os = "ios", target_os = "macos"))]
+    return app.state::<Options>().cloud;
+    #[cfg(not(any(target_os = "ios", target_os = "macos")))]
+    {
+        let _ = app;
+        false
+    }
+}
+
+/// One cloud call to the native side, which answers only when the cloud is on.
+#[allow(clippy::unused_async)] // Async everywhere, so iOS and the Mac can wait for Apple.
+async fn cloud_ask<R: Runtime>(
+    app: &tauri::AppHandle<R>,
+    method: &str,
+    args: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    #[cfg(target_os = "ios")]
+    return ask(app, method, args).await;
+    #[cfg(target_os = "macos")]
+    {
+        let _ = app;
+        return cloud_mac::ask(method, args).await;
+    }
+    #[cfg(not(any(target_os = "ios", target_os = "macos")))]
+    {
+        let _ = (app, method, args);
+        Err("no cloud here".into())
+    }
+}
+
+#[tauri::command]
+async fn cloud_status<R: Runtime>(app: tauri::AppHandle<R>) -> Result<serde_json::Value, String> {
+    if !cloud_on(&app) {
+        return Ok(serde_json::json!({ "account": "none" }));
+    }
+    let answer = cloud_ask(&app, "cloudStatus", serde_json::json!({})).await?;
+    let raw = answer
+        .get("account")
+        .and_then(|v| v.as_str())
+        .unwrap_or("couldNotDetermine");
+    Ok(serde_json::json!({ "account": account_of(raw) }))
+}
+
+#[tauri::command]
+async fn cloud_get<R: Runtime>(
+    app: tauri::AppHandle<R>,
+    name: String,
+) -> Result<serde_json::Value, String> {
+    check_cloud_name(&name)?;
+    if !cloud_on(&app) {
+        return Ok(serde_json::json!({ "value": null, "tag": null }));
+    }
+    let answer = cloud_ask(&app, "cloudGet", serde_json::json!({ "name": name })).await?;
+    check_cloud_read(&answer)?;
+    Ok(serde_json::json!({ "value": answer["value"], "tag": answer["tag"] }))
+}
+
+#[tauri::command]
+async fn cloud_set<R: Runtime>(
+    app: tauri::AppHandle<R>,
+    name: String,
+    value: String,
+    tag: Option<String>,
+) -> Result<serde_json::Value, String> {
+    check_cloud_name(&name)?;
+    check_cloud_value(&value)?;
+    if !cloud_on(&app) {
+        return Ok(serde_json::json!({ "tag": null }));
+    }
+    let answer = cloud_ask(
+        &app,
+        "cloudSet",
+        serde_json::json!({ "name": name, "value": value, "tag": tag }),
+    )
+    .await?;
+    let tag = answer
+        .get("tag")
+        .cloned()
+        .unwrap_or(serde_json::Value::Null);
+    Ok(serde_json::json!({ "tag": tag }))
+}
+
+#[cfg(target_os = "macos")]
+mod cloud_mac;
 
 #[cfg(target_os = "macos")]
 mod mac {

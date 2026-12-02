@@ -1,5 +1,5 @@
 [default]
-description = "Read, write and remove the values this app keeps, read the device mark, ask for a device check and read the install referrer"
+description = "Read, write and remove the values this app keeps, read the device mark, ask for a device check, read the install referrer, and read and write the cloud copy"
 permissions = [
   "allow-get",
   "allow-set",
@@ -8,4 +8,9 @@ permissions = [
   "allow-device-check-token",
   "allow-device-check",
   "allow-install-referrer",
+  "allow-cloud-status",
+  "allow-cloud-get",
+  "allow-cloud-set",
+  "allow-register-listener",
+  "allow-remove-listener",
 ]
