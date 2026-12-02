@@ -10,13 +10,16 @@
 //!   Android).
 //! - `connect` shows the Play Games sign-in and answers `{ state }` as
 //!   `status` does.
-//! - `read { name }` answers `{ text, at, other }`: the save's text, or `null`
-//!   when there is none, the time it was written in ms, and, when two phones
-//!   wrote at once, `other`, the text of the second copy. The app merges the
-//!   two, and the next `write` settles the conflict.
-//! - `write { name, text }` writes the save and answers `{ at }`. It rejects
-//!   with `conflict` when another phone wrote since the last read: read again,
-//!   merge, then write.
+//! - `read { name }` answers `{ text, at, other, tag }`: the save's text, or
+//!   `null` when there is none, the time it was written in ms, when two
+//!   phones wrote at once `other`, the text of the second copy, and `tag`,
+//!   which changes on every write of the save. The app merges the two copies,
+//!   and the next `write` settles the conflict.
+//! - `write { name, text, tag }` writes the save over the copy whose `tag` the
+//!   app read, or, with no `tag`, only where no save holds text yet. It
+//!   answers `{ at, tag }`. It rejects with a message that starts with
+//!   `conflict` when the save changed since that read: read again, merge,
+//!   then write with the new tag.
 //!
 //! Anywhere but Android, `status` and `connect` answer `"none"`, `read`
 //! answers nothing, and `write` rejects.
@@ -78,11 +81,12 @@ async fn write<R: Runtime>(
     app: tauri::AppHandle<R>,
     name: String,
     text: String,
+    tag: Option<String>,
 ) -> Result<serde_json::Value, String> {
     call(
         &app,
         "write",
-        serde_json::json!({ "name": name, "text": text }),
+        serde_json::json!({ "name": name, "text": text, "tag": tag }),
     )
     .await
 }
@@ -109,13 +113,13 @@ fn connect() -> serde_json::Value {
 #[tauri::command]
 fn read(name: String) -> serde_json::Value {
     drop(name);
-    serde_json::json!({ "text": null, "at": null, "other": null })
+    serde_json::json!({ "text": null, "at": null, "other": null, "tag": null })
 }
 
 #[cfg(not(target_os = "android"))]
 #[tauri::command]
-fn write(name: String, text: String) -> Result<(), String> {
-    drop((name, text));
+fn write(name: String, text: String, tag: Option<String>) -> Result<(), String> {
+    drop((name, text, tag));
     Err("no saved games on this platform".into())
 }
 
