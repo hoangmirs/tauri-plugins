@@ -1,8 +1,8 @@
 //! What the plugin accepts, the same on every platform.
 
 use tauri_plugin_keep::{
-    challenge_hash, check_answer, check_challenge, check_key, check_value, mark_of, CHALLENGE_MAX,
-    KEY_MAX, MARK_LEN, VALUE_MAX,
+    challenge_hash, check_answer, check_challenge, check_key, check_value, mark_of, signed_text,
+    CHALLENGE_MAX, KEY_MAX, MARK_LEN, VALUE_MAX,
 };
 
 #[test]
@@ -61,9 +61,30 @@ fn the_challenge_hash_is_base64_of_sha256() {
 
 #[test]
 fn an_empty_or_long_challenge_is_refused() {
-    assert!(check_challenge("c:m").is_ok());
+    assert!(check_challenge("c").is_ok());
+    assert!(check_challenge(&"c".repeat(CHALLENGE_MAX)).is_ok());
     assert!(check_challenge("").is_err());
     assert!(check_challenge(&"c".repeat(CHALLENGE_MAX + 1)).is_err());
+}
+
+#[test]
+fn a_challenge_that_already_holds_a_mark_is_refused() {
+    let refused = check_challenge("c:922983888f4549dbc9f29dd064b60fce").unwrap_err();
+    assert!(refused.contains("no ':'"), "{refused}");
+    assert!(check_challenge(":").is_err());
+}
+
+#[test]
+fn the_signed_text_is_the_challenge_a_colon_and_the_mark() {
+    // The servers hash exactly `challenge:mark`; any other text fails there.
+    assert_eq!(
+        signed_text("Zm9vYmFy", "922983888f4549dbc9f29dd064b60fce"),
+        "Zm9vYmFy:922983888f4549dbc9f29dd064b60fce"
+    );
+    assert_eq!(
+        challenge_hash(&signed_text("abc", "def")),
+        challenge_hash("abc:def")
+    );
 }
 
 #[test]
