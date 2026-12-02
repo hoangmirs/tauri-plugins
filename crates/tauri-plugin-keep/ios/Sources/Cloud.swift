@@ -6,13 +6,31 @@ import MachO
 // container. The iOS plugin and the Mac bridge (`macos/Bridge.swift`) both
 // call this file, so it imports neither Tauri nor UIKit.
 
+// The synthesized `Encodable` drops a nil field, and the Rust side refuses a
+// read with no `value` or `tag`, so the answers write `null` themselves.
+
 struct CloudRead: Encodable {
   let value: String?
   let tag: String?
+
+  private enum CodingKeys: String, CodingKey { case value, tag }
+
+  func encode(to encoder: Encoder) throws {
+    var c = encoder.container(keyedBy: CodingKeys.self)
+    try c.encode(value, forKey: .value)
+    try c.encode(tag, forKey: .tag)
+  }
 }
 
 struct CloudSaved: Encodable {
   let tag: String?
+
+  private enum CodingKeys: String, CodingKey { case tag }
+
+  func encode(to encoder: Encoder) throws {
+    var c = encoder.container(keyedBy: CodingKeys.self)
+    try c.encode(tag, forKey: .tag)
+  }
 }
 
 struct CloudStatus: Encodable {
@@ -112,7 +130,7 @@ enum Cloud {
       await records.keep(name, record)
       return CloudRead(
         value: record.encryptedValues[field] as? String, tag: record.recordChangeTag)
-    } catch let error as CKError where error.code == .unknownItem {
+    } catch let error where missing(error) {
       await records.keep(name, nil)
       return CloudRead(value: nil, tag: nil)
     } catch {
@@ -151,6 +169,18 @@ enum Cloud {
     } catch {
       throw CloudFailure(reason: reason(error))
     }
+  }
+
+  /// True when the server holds no such record. The fetch underneath reports
+  /// it inside a partial failure, so both forms count: as an error, it would
+  /// keep the first save from ever being written.
+  static func missing(_ error: Error) -> Bool {
+    guard let ck = error as? CKError else { return false }
+    if ck.code == .unknownItem { return true }
+    guard ck.code == .partialFailure, let errors = ck.partialErrorsByItemID?.values,
+      !errors.isEmpty
+    else { return false }
+    return errors.allSatisfy { ($0 as? CKError)?.code == .unknownItem }
   }
 
   /// `conflict`, `too large`, `full`, `offline` or `out`, else `cloud: ` and
