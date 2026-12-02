@@ -906,10 +906,10 @@ app.handle().plugin(tauri_plugin_keep::Builder::new().cloud(true).build())?;
 
 Turn it on only in a build whose entitlements name a container
 (`com.apple.developer.icloud-services` with `CloudKit`, and
-`com.apple.developer.icloud-container-identifiers`). On iOS a cloud command
-in a build without one ends the app. On macOS the plugin reads its own
-entitlements first, so a Developer ID copy with none answers as if the cloud
-were off.
+`com.apple.developer.icloud-container-identifiers`). On an iOS device a cloud
+command in a build without one ends the app. In the Simulator and on macOS the
+plugin reads its own entitlements first, so an unsigned Simulator build or a
+Developer ID copy answers as if the cloud were off.
 
 | Command | Answer |
 |---|---|

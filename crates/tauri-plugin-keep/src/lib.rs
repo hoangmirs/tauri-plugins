@@ -300,8 +300,8 @@ impl Builder {
     }
 
     /// Turns on the cloud copy. Turn it on only in a build whose entitlements
-    /// name a `CloudKit` container: on iOS, the first cloud command of a build
-    /// without one ends the app.
+    /// name a `CloudKit` container: on an iOS device, the first cloud command of
+    /// a build without one ends the app. The Simulator and macOS check first.
     #[must_use]
     pub fn cloud(mut self, on: bool) -> Self {
         self.0.cloud = on;

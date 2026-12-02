@@ -1,5 +1,6 @@
 import CloudKit
 import Foundation
+import MachO
 
 // One text a record name in the private database of the app's first iCloud
 // container. The iOS plugin and the Mac bridge (`macos/Bridge.swift`) both
@@ -62,9 +63,21 @@ enum Cloud {
       let services = SecTaskCopyValueForEntitlement(
         task, "com.apple.developer.icloud-services" as CFString, nil)
       return (services as? [String])?.contains("CloudKit") == true
+    #elseif targetEnvironment(simulator)
+      // A Simulator build keeps its entitlements in the binary's own section,
+      // and an unsigned one has none.
+      var size: UInt = 0
+      guard let header = _dyld_get_image_header(0),
+        let bytes = getsectiondata(
+          UnsafeRawPointer(header).assumingMemoryBound(to: mach_header_64.self),
+          "__TEXT", "__entitlements", &size)
+      else { return false }
+      let plist = String(decoding: UnsafeBufferPointer(start: bytes, count: Int(size)), as: UTF8.self)
+      return plist.contains("com.apple.developer.icloud-services") && plist.contains("CloudKit")
     #else
-      // iOS has no public way to read the app's own entitlements. The app
-      // turns the cloud on only in builds that carry the container.
+      // A device has no public way to read the app's own entitlements. A
+      // device build is signed, and the app turns the cloud on only in builds
+      // that carry the container.
       return true
     #endif
   }
