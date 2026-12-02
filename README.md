@@ -731,13 +731,30 @@ after a reinstall. Saved games ask for no separate Drive consent.
 | `start { on }` | Nothing. Play Games starts at the next launch, or stops starting |
 | `status` | `{ state }`: `"in"`, `"out"`, `"off"` (not started at this launch) or `"none"` (no Play services) |
 | `connect` | Shows the sign-in, then `{ state }` as `status` |
-| `read { name }` | `{ text, at, other }`. `text` is missing for a save never written. `other` is set when two phones wrote at once |
-| `write { name, text }` | `{ at }`, or rejects with `conflict` |
+| `read { name }` | `{ text, at, other, tag }`. `text` and `tag` are missing for a save never written. `other` is set when two phones wrote at once |
+| `write { name, text, tag }` | `{ at, tag }`, or rejects with a message that starts with `conflict` |
+
+Each save is written only over the copy the app read last, as CloudKit's
+change tag does. Pass the `tag` of the last read or write of that name, or
+leave it out when `read` found no save. `write` rejects with `conflict`, and
+writes nothing, when the save's tag is no longer the one passed, or when no
+tag is passed and the save already holds text. Read again, merge, and write
+with the new tag.
+
+The tag is the save's progress value, as a string. Each write sets it one
+above the copy it replaces, so it changes on every write. The time a save was
+written is no tag: two writes in one millisecond share it, and it comes from
+the phone's clock. A save written before tags (0.1.0-alpha.2 and earlier) has
+the tag `"0"`.
+
+The tag is checked against the copy Play Games opens on this phone. Two phones
+that write from the same tag before either syncs both succeed, and Play Games
+reports them as a conflict at the next `read`.
 
 A conflict is never settled by the plugin. `read` answers both copies, and
 the next `write` of that name settles the conflict with the text the app
-merged. A `write` that meets a conflict it was not told about rejects with
-`conflict`: read again, merge, and write.
+merged, whatever `tag` it passes. A `write` that meets a conflict it was not
+told about rejects with `conflict`: read again, merge, and write.
 
 ### Setup
 
@@ -770,8 +787,12 @@ Add `play-games:default` to a capability for Android.
 import { invoke } from "@tauri-apps/api/core";
 
 const { state } = await invoke<{ state: string }>("plugin:play-games|status");
-const save = await invoke<{ text?: string; at?: number; other?: string }>("plugin:play-games|read", { name: "save" });
-await invoke("plugin:play-games|write", { name: "save", text: JSON.stringify(data) });
+const save = await invoke<{ text?: string; at?: number; other?: string; tag?: string }>("plugin:play-games|read", { name: "save" });
+const { tag } = await invoke<{ at: number; tag: string }>("plugin:play-games|write", {
+  name: "save",
+  text: JSON.stringify(data),
+  tag: save.tag ?? null,
+});
 ```
 
 ## `tauri-plugin-keep`

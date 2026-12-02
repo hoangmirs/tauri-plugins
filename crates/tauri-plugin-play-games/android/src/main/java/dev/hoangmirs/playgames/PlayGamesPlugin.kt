@@ -14,6 +14,7 @@ import com.google.android.gms.games.GamesClientStatusCodes
 import com.google.android.gms.games.PlayGames
 import com.google.android.gms.games.SnapshotsClient
 import com.google.android.gms.games.snapshot.Snapshot
+import com.google.android.gms.games.snapshot.SnapshotMetadata
 import com.google.android.gms.games.snapshot.SnapshotMetadataChange
 import com.google.android.gms.tasks.Tasks
 import java.util.concurrent.ExecutionException
@@ -33,6 +34,7 @@ class ReadArgs {
 class WriteArgs {
   lateinit var name: String
   lateinit var text: String
+  var tag: String? = null
 }
 
 /** The Play Games sign-in and one saved game per name. */
@@ -95,31 +97,36 @@ class PlayGamesPlugin(private val activity: Activity) : Plugin(activity) {
         val conflict = opened.conflict!!
         conflicts[args.name] = conflict
         val mine = conflict.snapshot
-        invoke.resolve(found(textOf(mine), mine.metadata.lastModifiedTimestamp, textOf(conflict.conflictingSnapshot)))
+        invoke.resolve(
+          found(textOf(mine), mine.metadata.lastModifiedTimestamp, textOf(conflict.conflictingSnapshot), tagOf(mine.metadata)),
+        )
         return@run
       }
       val snapshot = opened.data
       if (snapshot == null) return@run invoke.resolve(found(null, null, null))
       val text = textOf(snapshot)
       val at = snapshot.metadata.lastModifiedTimestamp
+      val tag = tagOf(snapshot.metadata)
       snapshots.discardAndClose(snapshot)
-      invoke.resolve(found(text, at, null))
+      invoke.resolve(found(text, at, null, tag))
     }
   }
 
-  /** Settles the conflict `read` reported, or opens the save and writes it.
-   *  A conflict found here was not merged, so it goes back to the app. */
+  /** Settles the conflict `read` reported, or opens the save and writes it
+   *  over the copy whose `tag` the app read. A conflict found here was not
+   *  merged, so it goes back to the app. */
   @Command
   fun write(invoke: Invoke) {
     val args = invoke.parseArgs(WriteArgs::class.java)
     if (!ready) return invoke.reject("no saved games on this phone")
     run(invoke) {
       val bytes = args.text.toByteArray(Charsets.UTF_8)
-      val change = SnapshotMetadataChange.Builder().build()
       val held = conflicts.remove(args.name)
       if (held != null) {
         val contents = held.resolutionSnapshotContents
         contents.writeBytes(bytes)
+        val next = maxOf(countOf(held.snapshot.metadata), countOf(held.conflictingSnapshot.metadata)) + 1
+        val change = SnapshotMetadataChange.Builder().setProgressValue(next).build()
         val settled = Tasks.await(snapshots.resolveConflict(held.conflictId, held.snapshot.metadata.snapshotId, change, contents))
         if (settled.isConflict) {
           conflicts[args.name] = settled.conflict!!
@@ -127,8 +134,9 @@ class PlayGamesPlugin(private val activity: Activity) : Plugin(activity) {
         }
         val snapshot = settled.data!!
         val at = snapshot.metadata.lastModifiedTimestamp
+        val tag = tagOf(snapshot.metadata)
         snapshots.discardAndClose(snapshot)
-        return@run invoke.resolve(written(at))
+        return@run invoke.resolve(written(at, tag))
       }
       val opened = Tasks.await(snapshots.open(args.name, true, SnapshotsClient.RESOLUTION_POLICY_MANUAL))
       if (opened.isConflict) {
@@ -136,9 +144,16 @@ class PlayGamesPlugin(private val activity: Activity) : Plugin(activity) {
         return@run invoke.reject("conflict")
       }
       val snapshot = opened.data!!
+      val stale =
+        if (args.tag == null) snapshot.snapshotContents.readFully().isNotEmpty() else args.tag != tagOf(snapshot.metadata)
+      if (stale) {
+        snapshots.discardAndClose(snapshot)
+        return@run invoke.reject("conflict: the save changed since it was read")
+      }
       snapshot.snapshotContents.writeBytes(bytes)
+      val change = SnapshotMetadataChange.Builder().setProgressValue(countOf(snapshot.metadata) + 1).build()
       val meta = Tasks.await(snapshots.commitAndClose(snapshot, change))
-      invoke.resolve(written(meta.lastModifiedTimestamp))
+      invoke.resolve(written(meta.lastModifiedTimestamp, tagOf(meta)))
     }
   }
 
@@ -158,8 +173,14 @@ class PlayGamesPlugin(private val activity: Activity) : Plugin(activity) {
 
   private fun state(s: String) = JSObject().put("state", s)
 
-  private fun found(text: String?, at: Long?, other: String?) =
-    JSObject().put("text", text).put("at", at).put("other", other)
+  /** The tag is a counter in the progress value, not the commit time, which can repeat or go back.
+   *  A save written before tags has -1 there. */
+  private fun countOf(meta: SnapshotMetadata): Long = maxOf(meta.progressValue, 0L)
 
-  private fun written(at: Long) = JSObject().put("at", at)
+  private fun tagOf(meta: SnapshotMetadata): String = countOf(meta).toString()
+
+  private fun found(text: String?, at: Long?, other: String?, tag: String? = null) =
+    JSObject().put("text", text).put("at", at).put("other", other).put("tag", tag)
+
+  private fun written(at: Long, tag: String) = JSObject().put("at", at).put("tag", tag)
 }
