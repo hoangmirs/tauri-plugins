@@ -295,6 +295,18 @@
       "type": "string",
       "oneOf": [
         {
+          "description": "Enables the cloud_connect command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-cloud-connect",
+          "markdownDescription": "Enables the cloud_connect command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the cloud_connect command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-cloud-connect",
+          "markdownDescription": "Denies the cloud_connect command without any pre-configured scope."
+        },
+        {
           "description": "Enables the cloud_get command without any pre-configured scope.",
           "type": "string",
           "const": "allow-cloud-get",
@@ -439,10 +451,10 @@
           "markdownDescription": "Denies the set command without any pre-configured scope."
         },
         {
-          "description": "Read, write and remove the values this app keeps, read the device mark, ask for a device check, read the install referrer, and read and write the cloud copy\n#### This default permission set includes:\n\n- `allow-get`\n- `allow-set`\n- `allow-remove`\n- `allow-mark`\n- `allow-device-check-token`\n- `allow-device-check`\n- `allow-install-referrer`\n- `allow-cloud-status`\n- `allow-cloud-get`\n- `allow-cloud-set`\n- `allow-register-listener`\n- `allow-remove-listener`",
+          "description": "Read, write and remove the values this app keeps, read the device mark, ask for a device check, read the install referrer, and read and write the cloud copy\n#### This default permission set includes:\n\n- `allow-get`\n- `allow-set`\n- `allow-remove`\n- `allow-mark`\n- `allow-device-check-token`\n- `allow-device-check`\n- `allow-install-referrer`\n- `allow-cloud-status`\n- `allow-cloud-get`\n- `allow-cloud-set`\n- `allow-cloud-connect`\n- `allow-register-listener`\n- `allow-remove-listener`",
           "type": "string",
           "const": "default",
-          "markdownDescription": "Read, write and remove the values this app keeps, read the device mark, ask for a device check, read the install referrer, and read and write the cloud copy\n#### This default permission set includes:\n\n- `allow-get`\n- `allow-set`\n- `allow-remove`\n- `allow-mark`\n- `allow-device-check-token`\n- `allow-device-check`\n- `allow-install-referrer`\n- `allow-cloud-status`\n- `allow-cloud-get`\n- `allow-cloud-set`\n- `allow-register-listener`\n- `allow-remove-listener`"
+          "markdownDescription": "Read, write and remove the values this app keeps, read the device mark, ask for a device check, read the install referrer, and read and write the cloud copy\n#### This default permission set includes:\n\n- `allow-get`\n- `allow-set`\n- `allow-remove`\n- `allow-mark`\n- `allow-device-check-token`\n- `allow-device-check`\n- `allow-install-referrer`\n- `allow-cloud-status`\n- `allow-cloud-get`\n- `allow-cloud-set`\n- `allow-cloud-connect`\n- `allow-register-listener`\n- `allow-remove-listener`"
         }
       ]
     }

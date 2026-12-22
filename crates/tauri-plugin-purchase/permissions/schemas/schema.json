@@ -319,6 +319,18 @@
           "markdownDescription": "Denies the finish command without any pre-configured scope."
         },
         {
+          "description": "Enables the keys command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-keys",
+          "markdownDescription": "Enables the keys command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the keys command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-keys",
+          "markdownDescription": "Denies the keys command without any pre-configured scope."
+        },
+        {
           "description": "Enables the owned command without any pre-configured scope.",
           "type": "string",
           "const": "allow-owned",
@@ -391,10 +403,10 @@
           "markdownDescription": "Denies the unfinished command without any pre-configured scope."
         },
         {
-          "description": "Read prices, buy, finish consumables, and read and restore what this store account owns\n#### This default permission set includes:\n\n- `allow-register-listener`\n- `allow-remove-listener`\n- `allow-products`\n- `allow-buy`\n- `allow-owned`\n- `allow-restore`\n- `allow-finish`\n- `allow-unfinished`",
+          "description": "Read prices, buy, finish consumables, and read and restore what this store account owns\n#### This default permission set includes:\n\n- `allow-register-listener`\n- `allow-remove-listener`\n- `allow-products`\n- `allow-buy`\n- `allow-owned`\n- `allow-restore`\n- `allow-finish`\n- `allow-unfinished`\n- `allow-keys`",
           "type": "string",
           "const": "default",
-          "markdownDescription": "Read prices, buy, finish consumables, and read and restore what this store account owns\n#### This default permission set includes:\n\n- `allow-register-listener`\n- `allow-remove-listener`\n- `allow-products`\n- `allow-buy`\n- `allow-owned`\n- `allow-restore`\n- `allow-finish`\n- `allow-unfinished`"
+          "markdownDescription": "Read prices, buy, finish consumables, and read and restore what this store account owns\n#### This default permission set includes:\n\n- `allow-register-listener`\n- `allow-remove-listener`\n- `allow-products`\n- `allow-buy`\n- `allow-owned`\n- `allow-restore`\n- `allow-finish`\n- `allow-unfinished`\n- `allow-keys`"
         }
       ]
     }

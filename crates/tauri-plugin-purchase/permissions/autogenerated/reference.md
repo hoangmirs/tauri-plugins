@@ -12,6 +12,7 @@ Read prices, buy, finish consumables, and read and restore what this store accou
 - `allow-restore`
 - `allow-finish`
 - `allow-unfinished`
+- `allow-keys`
 
 ## Permission Table
 
@@ -70,6 +71,32 @@ Enables the finish command without any pre-configured scope.
 <td>
 
 Denies the finish command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`purchase:allow-keys`
+
+</td>
+<td>
+
+Enables the keys command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`purchase:deny-keys`
+
+</td>
+<td>
+
+Denies the keys command without any pre-configured scope.
 
 </td>
 </tr>

@@ -9,4 +9,5 @@ permissions = [
   "allow-restore",
   "allow-finish",
   "allow-unfinished",
+  "allow-keys",
 ]
