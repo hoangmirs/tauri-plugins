@@ -115,3 +115,13 @@ export async function owned(ids: string[]): Promise<Held[] | null> {
 export async function restore(ids: string[]): Promise<Held[] | null> {
   return heldIn(await call("restore", { ids }), ids);
 }
+
+/** The App Store's signed receipt of this app's download (StoreKit 2's
+ * `AppTransaction`), as a JWS for a server to check. Null outside Tauri, on
+ * Android, Windows and Linux, on iOS before 16 and macOS before 13, in a build
+ * Apple did not sign, and after any error. It never asks the player to sign in.
+ * Its signature is the only proof: a server must verify it. */
+export async function appReceipt(): Promise<string | null> {
+  const v = await call("app_receipt", {});
+  return isObj(v) && typeof v.jws === "string" && v.jws ? v.jws : null;
+}

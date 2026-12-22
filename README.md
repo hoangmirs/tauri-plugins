@@ -1188,6 +1188,29 @@ the last answer: reading null as "owns nothing" locks what a player paid for
 each time the store has a bad moment. Call `restore` only from a button: on
 iOS it can ask the player to sign in.
 
+### The receipt of the app download
+
+```ts
+import { appReceipt } from "tauri-plugin-purchase-api";
+
+const jws = await appReceipt(); // the signed receipt, or null
+```
+
+`appReceipt` answers the signed receipt that the App Store made when the
+player got the app (StoreKit 2's `AppTransaction`), as a JWS string. An app
+sends it to its own server, which tells a copy from the App Store from any
+other.
+
+- It works on iOS 16 and later and on macOS 13 and later. On Android,
+  Windows, Linux, outside Tauri and on older systems it answers null.
+- It answers null after any error, and in a build that Apple did not sign,
+  such as one from `tauri dev`. It never rejects.
+- It never asks the player to sign in. It reads the receipt that the device
+  already holds and does not ask the App Store for a new one.
+- The plugin does not check the signature. The server must check it against
+  Apple's certificate chain, and check the bundle id inside. A server that
+  only reads the JWS proves nothing.
+
 ### Consumables
 
 A consumable, such as a pack of stars, can be bought again and again. The

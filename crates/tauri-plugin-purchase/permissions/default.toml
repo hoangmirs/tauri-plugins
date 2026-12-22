@@ -1,5 +1,5 @@
 [default]
-description = "Read prices, buy, finish consumables, and read and restore what this store account owns"
+description = "Read prices, buy, finish consumables, and read and restore what this store account owns, and read the receipt of the app download"
 permissions = [
   "allow-register-listener",
   "allow-remove-listener",
@@ -9,4 +9,5 @@ permissions = [
   "allow-restore",
   "allow-finish",
   "allow-unfinished",
+  "allow-app-receipt",
 ]
