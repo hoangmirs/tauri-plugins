@@ -18,7 +18,7 @@
 //! - `unfinished { ids }` → `{ open: [{ id, tx }] }`, the consumables bought
 //!   and not yet finished
 //! - `app_receipt` → `{ jws }`, the App Store's signed receipt of the app
-//!   download (StoreKit 2's `AppTransaction`), or `null`. It answers `null`
+//!   download (`StoreKit` 2's `AppTransaction`), or `null`. It answers `null`
 //!   on Android, Windows and Linux, before iOS 16 and macOS 13, in a build
 //!   Apple did not sign, and after any error. It never asks for a sign-in
 //!
