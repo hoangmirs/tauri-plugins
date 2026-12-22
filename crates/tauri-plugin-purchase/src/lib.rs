@@ -185,7 +185,13 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
     ]);
     #[cfg(not(target_os = "macos"))]
     let builder = builder.invoke_handler(tauri::generate_handler![
-        products, buy, owned, restore, finish, unfinished, app_receipt
+        products,
+        buy,
+        owned,
+        restore,
+        finish,
+        unfinished,
+        app_receipt
     ]);
     builder
         .setup(|app, api| {

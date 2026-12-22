@@ -20,12 +20,18 @@ fn app_receipt_is_a_command() {
     for list in lists {
         assert!(list.contains("app_receipt"), "a handler list in src/lib.rs");
     }
-    assert!(BRIDGE.contains("case \"appReceipt\":"), "macos/Bridge.swift");
+    assert!(
+        BRIDGE.contains("case \"appReceipt\":"),
+        "macos/Bridge.swift"
+    );
     assert!(
         PERMISSIONS.contains("\"allow-app-receipt\""),
         "permissions/default.toml"
     );
-    assert!(IOS.contains("func appReceipt(_ invoke: Invoke)"), "iOS plugin");
+    assert!(
+        IOS.contains("func appReceipt(_ invoke: Invoke)"),
+        "iOS plugin"
+    );
 }
 
 #[test]
