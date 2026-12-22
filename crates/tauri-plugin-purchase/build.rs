@@ -10,6 +10,7 @@ const COMMANDS: &[&str] = &[
     "restore",
     "finish",
     "unfinished",
+    "app_receipt",
 ];
 
 fn main() {

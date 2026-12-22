@@ -91,6 +91,8 @@ public func call(
     case "restore":
       guard let a = parse(IdsArgs.self, args) else { return reply.fail("restore needs ids") }
       reply.ok(await Store.restore(a.ids))
+    case "appReceipt":
+      reply.ok(await Store.receipt())
     default:
       reply.fail("No command \(method)")
     }

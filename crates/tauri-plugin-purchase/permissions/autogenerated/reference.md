@@ -1,6 +1,6 @@
 ## Default Permission
 
-Read prices, buy, finish consumables, and read and restore what this store account owns
+Read prices, buy, finish consumables, and read and restore what this store account owns, and read the receipt of the app download
 
 #### This default permission set includes the following:
 
@@ -12,6 +12,7 @@ Read prices, buy, finish consumables, and read and restore what this store accou
 - `allow-restore`
 - `allow-finish`
 - `allow-unfinished`
+- `allow-app-receipt`
 
 ## Permission Table
 
@@ -21,6 +22,32 @@ Read prices, buy, finish consumables, and read and restore what this store accou
 <th>Description</th>
 </tr>
 
+
+<tr>
+<td>
+
+`purchase:allow-app-receipt`
+
+</td>
+<td>
+
+Enables the app_receipt command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`purchase:deny-app-receipt`
+
+</td>
+<td>
+
+Denies the app_receipt command without any pre-configured scope.
+
+</td>
+</tr>
 
 <tr>
 <td>

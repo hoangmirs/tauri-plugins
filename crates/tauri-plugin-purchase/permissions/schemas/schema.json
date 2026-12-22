@@ -295,6 +295,18 @@
       "type": "string",
       "oneOf": [
         {
+          "description": "Enables the app_receipt command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-app-receipt",
+          "markdownDescription": "Enables the app_receipt command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the app_receipt command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-app-receipt",
+          "markdownDescription": "Denies the app_receipt command without any pre-configured scope."
+        },
+        {
           "description": "Enables the buy command without any pre-configured scope.",
           "type": "string",
           "const": "allow-buy",
@@ -391,10 +403,10 @@
           "markdownDescription": "Denies the unfinished command without any pre-configured scope."
         },
         {
-          "description": "Read prices, buy, finish consumables, and read and restore what this store account owns\n#### This default permission set includes:\n\n- `allow-register-listener`\n- `allow-remove-listener`\n- `allow-products`\n- `allow-buy`\n- `allow-owned`\n- `allow-restore`\n- `allow-finish`\n- `allow-unfinished`",
+          "description": "Read prices, buy, finish consumables, and read and restore what this store account owns, and read the receipt of the app download\n#### This default permission set includes:\n\n- `allow-register-listener`\n- `allow-remove-listener`\n- `allow-products`\n- `allow-buy`\n- `allow-owned`\n- `allow-restore`\n- `allow-finish`\n- `allow-unfinished`\n- `allow-app-receipt`",
           "type": "string",
           "const": "default",
-          "markdownDescription": "Read prices, buy, finish consumables, and read and restore what this store account owns\n#### This default permission set includes:\n\n- `allow-register-listener`\n- `allow-remove-listener`\n- `allow-products`\n- `allow-buy`\n- `allow-owned`\n- `allow-restore`\n- `allow-finish`\n- `allow-unfinished`"
+          "markdownDescription": "Read prices, buy, finish consumables, and read and restore what this store account owns, and read the receipt of the app download\n#### This default permission set includes:\n\n- `allow-register-listener`\n- `allow-remove-listener`\n- `allow-products`\n- `allow-buy`\n- `allow-owned`\n- `allow-restore`\n- `allow-finish`\n- `allow-unfinished`\n- `allow-app-receipt`"
         }
       ]
     }
