@@ -3004,6 +3004,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "tauri-plugin-revenuecat-native"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-plugin",
+ "tokio",
+]
+
+[[package]]
 name = "tauri-plugin-sensors"
 version = "0.1.0-alpha.2"
 dependencies = [

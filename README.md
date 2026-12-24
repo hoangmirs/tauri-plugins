@@ -1260,6 +1260,99 @@ parent approves and a refund both land while the app is away.
 - **Android:** purchases work only in an app installed from Google Play, for
   example from an internal test track, with a license tester account.
 
+## `tauri-plugin-revenuecat-native`
+
+Runs the RevenueCat SDK: subscriptions, one-time purchases, restore, customer accounts, offers, virtual currencies, hosted paywalls, Customer Center and attribution. It uses the shared layer under RevenueCat's own hybrid SDKs (`purchases-hybrid-common` 22.3.0). The method names, arguments and results are the same as in RevenueCat's Capacitor SDK, so RevenueCat's documentation applies. RevenueCat does not make or support this plugin.
+
+| | iOS 15 | Android 7 | macOS 12 | Web |
+|---|---|---|---|---|
+| Offerings, package purchases, customer, log in and out | yes | yes | yes | yes |
+| Restore, products by id, attribution ids | yes | yes | yes | no |
+| Virtual currencies | yes | yes | yes | read only |
+| Hosted paywalls | yes | yes | no | yes |
+| Customer Center, checkpoints | yes | yes | no | no |
+| Promotional and win-back offers | yes | no | yes | no |
+| Refund requests, offer code sheet | yes | no | no | no |
+| Google Play base plans and offers | no | yes | no | no |
+
+A method that the platform does not have rejects with the code `UNSUPPORTED_PLATFORM`. On the Mac, draw a paywall from `getOfferings`. Tauri on Windows and Linux uses the web side.
+
+### Setup (Rust)
+
+```toml
+[target.'cfg(any(target_os = "ios", target_os = "android", target_os = "macos"))'.dependencies]
+tauri-plugin-revenuecat-native = "0.1.0-alpha.1"
+```
+
+```rust
+#[cfg(any(mobile, target_os = "macos"))]
+app.handle().plugin(tauri_plugin_revenuecat_native::init())?;
+```
+
+Add `revenuecat-native:default` to a capability for the phones and the Mac.
+
+- **iOS:** set `bundle.iOS.minimumSystemVersion` to `"15.0"` or later. With Xcode 27, use a Tauri version that supports scenes (tested with 2.13.1), or iOS 27 stops the app at launch. Turn on the In-App Purchase capability in Xcode. The build script copies RevenueCat's two resource bundles into the app. A paywall answers `MISSING_RESOURCES` when they are not there.
+- **Android:** set `minSdk` to 24 or later. Set the main activity's `launchMode` to `singleTop` or `standard` in `AndroidManifest.xml`. Tauri's template sets `singleTask`, and RevenueCat warns that `singleTask` can cancel a purchase when the customer leaves the app to approve it.
+- **macOS:** set `bundle.macOS.minimumSystemVersion` to `"12.0"` or later. Only a copy from the Mac App Store or TestFlight can buy.
+- **Web:** use a Web Billing key. The content security policy must allow RevenueCat's hosts and those of its payment provider.
+
+The first iOS or macOS build downloads RevenueCat's Swift packages, so it needs a network. It takes some minutes.
+
+### Use (TypeScript)
+
+```ts
+import { platform, Purchases, RevenueCatUI } from "tauri-plugin-revenuecat-native-api";
+
+// Public keys from the RevenueCat dashboard, one for each store.
+const KEYS = { ios: "appl_…", macos: "appl_…", android: "goog_…", web: "rcb_…" };
+await Purchases.configure({ apiKey: KEYS[platform()], appUserID: userId });
+
+const stop = await Purchases.addCustomerInfoUpdateListener((customer) => {
+  setPro("pro" in customer.entitlements.active);
+});
+
+const { current } = await Purchases.getOfferings();
+try {
+  await Purchases.purchasePackage({ aPackage: current!.availablePackages[0]! });
+} catch (error) {
+  if (!(error as PurchasesError).userCancelled) throw error;
+}
+
+await Purchases.restorePurchases(); // only from a button
+```
+
+- Call `configure` once, at launch. Any other call before it rejects with `NOT_CONFIGURED`.
+- The customer listener hears the last known customer at once, then each change. A listener ends when its page reloads.
+- A rejection is an `Error` with RevenueCat's own `code`, `readableErrorCode` and `userCancelled`.
+- An app that lets a server decide what a customer owns reads RevenueCat's REST API or webhooks there. An answer in the app is not proof.
+
+### Paywalls and Customer Center
+
+```ts
+const { result } = await RevenueCatUI.presentPaywallIfNeeded({
+  requiredEntitlementIdentifier: "pro",
+  displayCloseButton: true,
+  listener: { onPurchaseCompleted: ({ customerInfo }) => save(customerInfo) },
+}); // "PURCHASED" | "RESTORED" | "CANCELLED" | "NOT_PRESENTED" | "ERROR"
+
+await RevenueCatUI.presentCustomerCenter();
+```
+
+`onPurchaseInitiated` and `purchaseLogic` make the paywall wait for the page. When the page reloads before it answers, the plugin stops that purchase. When no page listens, the plugin lets the purchase go on.
+
+### Differences from the Capacitor SDK
+
+- A listener method answers a function that stops the listener.
+- `presentPaywall` takes `fullScreen: true` in place of `presentationConfiguration`.
+- `syncPurchases` answers `{ customerInfo }`.
+- The plugin adds promoted App Store purchases (`addPromotedPurchaseListener`), identity log-in, ad events and rewards, `spendVirtualCurrencies` and `showManageSubscriptions`.
+
+### Testing
+
+- RevenueCat's Test Store key (`test_…`) buys without a store account on every platform. Do not ship it: the SDK stops a release build that has it.
+- **iOS and macOS:** a StoreKit configuration file in Xcode, or a sandbox account on TestFlight.
+- **Android:** an app installed from a Google Play test track, with a license tester account.
+
 ## `tauri-plugin-sign-in`
 
 Signs a player in with Google or Apple through the phone's own sheet, and
