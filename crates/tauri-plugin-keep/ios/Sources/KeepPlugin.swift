@@ -20,6 +20,8 @@ struct Kept: Encodable {
 struct CheckArgs: Decodable {
   /// `sha256(challenge)`, base64, from the Rust side.
   let hash: String
+  /// Makes a new key even when one is kept, so the answer has its attestation.
+  let fresh: Bool?
 }
 
 struct Attested: Encodable {
@@ -207,7 +209,7 @@ class KeepPlugin: Plugin {
       invoke.resolve(Unavailable())
       return
     }
-    guard let keyId = read(attestService, "key").1 else {
+    guard args.fresh != true, let keyId = read(attestService, "key").1 else {
       attestNewKey(service, hash, invoke)
       return
     }

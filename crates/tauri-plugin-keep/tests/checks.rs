@@ -90,20 +90,39 @@ fn the_signed_text_is_the_challenge_a_colon_and_the_mark() {
 #[test]
 fn only_the_known_answer_shapes_pass() {
     use serde_json::json;
-    assert!(check_answer(&json!({ "kind": "unavailable" })).is_ok());
-    assert!(check_answer(&json!({ "kind": "integrity", "token": "t" })).is_ok());
-    assert!(check_answer(&json!({ "kind": "attest", "keyId": "k", "assertion": "a" })).is_ok());
+    assert!(check_answer(&json!({ "kind": "unavailable" }), false).is_ok());
+    assert!(check_answer(&json!({ "kind": "integrity", "token": "t" }), false).is_ok());
     assert!(check_answer(
-        &json!({ "kind": "attest", "keyId": "k", "attestation": "x", "assertion": "a" })
+        &json!({ "kind": "attest", "keyId": "k", "assertion": "a" }),
+        false
     )
     .is_ok());
     assert!(check_answer(
-        &json!({ "kind": "attest", "keyId": "k", "attestation": null, "assertion": "a" })
+        &json!({ "kind": "attest", "keyId": "k", "attestation": "x", "assertion": "a" }),
+        false
+    )
+    .is_ok());
+    assert!(check_answer(
+        &json!({ "kind": "attest", "keyId": "k", "attestation": null, "assertion": "a" }),
+        false
     )
     .is_err());
-    assert!(check_answer(&json!({ "kind": "attest", "keyId": "k" })).is_err());
-    assert!(check_answer(&json!({ "kind": "integrity" })).is_err());
-    assert!(check_answer(&json!({ "kind": "error" })).is_err());
+    assert!(check_answer(&json!({ "kind": "attest", "keyId": "k" }), false).is_err());
+    assert!(check_answer(&json!({ "kind": "integrity" }), false).is_err());
+    assert!(check_answer(&json!({ "kind": "error" }), false).is_err());
+}
+
+#[test]
+fn a_fresh_proof_without_the_attestation_is_refused() {
+    use serde_json::json;
+    // A server that lost the first answer can check nothing in an assertion alone.
+    let bare = json!({ "kind": "attest", "keyId": "k", "assertion": "a" });
+    assert!(check_answer(&bare, true).is_err());
+    let whole = json!({ "kind": "attest", "keyId": "k", "attestation": "x", "assertion": "a" });
+    assert!(check_answer(&whole, true).is_ok());
+    // Android and the platforms with no check have no key to make again.
+    assert!(check_answer(&json!({ "kind": "integrity", "token": "t" }), true).is_ok());
+    assert!(check_answer(&json!({ "kind": "unavailable" }), true).is_ok());
 }
 
 #[test]
