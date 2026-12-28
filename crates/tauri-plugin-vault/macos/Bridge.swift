@@ -45,6 +45,8 @@ private func run(_ method: String, _ args: String) -> (Bool, String) {
       return (true, json(try vault.keyLevel()))
     case "makeKey":
       return (true, json(try vault.makeKey()))
+    case "renewKey":
+      return (true, json(try vault.renewKey()))
     case "sign":
       guard let a = parse(SignArgs.self, args) else { return (false, "sign needs a base64 msg") }
       return (true, json(try vault.sign(a.msg)))

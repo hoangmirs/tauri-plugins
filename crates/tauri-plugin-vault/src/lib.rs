@@ -14,7 +14,9 @@
 //! Windows' own key store without one. See [`Builder::folder`].
 //! A key is made at the first `write`, or at a `read` that finds a value
 //! whose key is gone. A device that cannot make one stores the value without a
-//! signature.
+//! signature. A key that is there and refuses to sign gets a successor at that
+//! `write`: on Android outside `StrongBox`. The older key stays and still
+//! checks what it signed. Windows makes no successor.
 //!
 //! Two commands:
 //!
@@ -115,6 +117,10 @@ mod bridge {
 
         async fn make_key(&self) -> Result<Option<Level>, String> {
             self.level("makeKey").await
+        }
+
+        async fn renew_key(&self) -> Result<Option<Level>, String> {
+            self.level("renewKey").await
         }
 
         async fn sign(&self, msg: &[u8]) -> Result<Vec<u8>, String> {

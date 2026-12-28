@@ -326,6 +326,12 @@ impl<R: tauri::Runtime> Native for Local<R> {
         self.run(Side::make).await
     }
 
+    /// Windows makes no successor. A chip's key that stops signing is deleted
+    /// at the next start, by `Side::key`, and the value then reads `restored`.
+    async fn renew_key(&self) -> Result<Option<Level>, String> {
+        Ok(None)
+    }
+
     async fn sign(&self, msg: &[u8]) -> Result<Vec<u8>, String> {
         let msg = msg.to_vec();
         self.run(move |s| sign(&s.need()?, &msg).map_err(said))

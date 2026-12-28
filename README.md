@@ -1056,6 +1056,20 @@ A signing key that exists but cannot be used counts as gone. The plugin
 deletes it, and the next `read` answers `restored`. A Keychain or Keystore
 that cannot open is still an error.
 
+A signing key can also load and then refuse to sign, as a StrongBox key does
+on some phones. Every later `write` would fail, and the value signed before
+would read `verified` for ever. So a `write` whose signing fails tries the
+signing key once more. When it still refuses, the plugin makes a successor
+and signs with it: on Android outside StrongBox, on iOS and the Mac
+in the Secure Enclave again, or else as a software key. The plugin keeps the
+successor only when it signs. The older signing key stays, and still verifies
+every value it signed, so no value turns `tampered`. On Android an older key
+verifies from a copy of its public half, outside the Keystore. A device keeps
+at most four signing keys. After that, or when no new key signs, the `write` is an
+error as before. Only a failed signing makes a successor. A stored value that
+fails its check never does. Windows makes no successor: it deletes a chip's
+key that does not sign at the next start, and the value then reads `restored`.
+
 The signature covers the key name and the value. A signature cannot move from
 one key name to another.
 
@@ -1090,8 +1104,8 @@ one key name to another.
   that value. Every other key name reads `tampered`. Keep one key name for each
   app, or expect `tampered` for the other key names.
 - A read that finds a value whose signing key is gone makes a new signing key.
-  When the signing or the save that follows fails, that read is an error. The
-  next read answers `tampered`.
+  When no signing key of the device signs, or the save that follows fails,
+  that read is an error. The next read answers `tampered`.
 - A `write` that fails after it makes the first signing key is also an error.
   The signing key stays.
 - A value is at most 64 KiB of UTF-8 text.
@@ -1108,7 +1122,7 @@ one key name to another.
 ### Setup (Rust)
 
 ```toml
-tauri-plugin-vault = "=0.1.0-alpha.4"
+tauri-plugin-vault = "=0.1.0-alpha.5"
 ```
 
 ```rust
