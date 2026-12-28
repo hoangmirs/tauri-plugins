@@ -34,13 +34,19 @@
 //! - `mark` → 32 hex characters, the same after a reinstall, or `null` when the
 //!   device cannot give one now. See [`mark_of`].
 //! - `device_check_token` → a `DeviceCheck` token, base64, on iOS. `null` elsewhere.
-//! - `device_check { challenge }` → `{ kind: "attest", keyId, attestation?, assertion }`
+//! - `device_check { challenge, fresh? }` → `{ kind: "attest", keyId, attestation?, assertion }`
 //!   on iOS (App Attest), `{ kind: "integrity", token }` on Android (Play
 //!   Integrity, standard request), or `{ kind: "unavailable" }` where the
 //!   platform has no such check. Both sign `sha256(challenge + ":" + mark)`,
 //!   with the plugin's own mark, so the page cannot pick the mark. A challenge
 //!   holds no `:`. A failure that may pass later, such as no mark yet, throws,
 //!   and never answers `unavailable`.
+//!
+//!   iOS gives `attestation` only in the first answer of a key. A server that
+//!   never got that answer can check nothing in the later ones. `fresh: true`
+//!   makes a new key each time, so the answer always has `attestation`. Apple
+//!   counts new keys against the app, so ask for one only when the server
+//!   holds no key. Android ignores `fresh`.
 //! - `install_referrer` → the `ref` value of the Play install referrer, on
 //!   Android, at the first call after an install. `null` after that and elsewhere.
 //!
@@ -240,11 +246,12 @@ pub fn challenge_hash(challenge: &str) -> String {
 }
 
 /// The shapes `device_check` answers. Anything else is the native side's
-/// mistake, and throws rather than reach a server.
+/// mistake, and throws rather than reach a server. A `fresh` App Attest answer
+/// always has its `attestation`.
 ///
 /// # Errors
 /// Says what is wrong with the answer.
-pub fn check_answer(answer: &serde_json::Value) -> Result<(), String> {
+pub fn check_answer(answer: &serde_json::Value, fresh: bool) -> Result<(), String> {
     let text = |k: &str| {
         answer
             .get(k)
@@ -257,7 +264,7 @@ pub fn check_answer(answer: &serde_json::Value) -> Result<(), String> {
                 && text("assertion")
                 && answer
                     .get("attestation")
-                    .is_none_or(|_| text("attestation"))
+                    .map_or(!fresh, |_| text("attestation"))
         }
         Some("integrity") => text("token"),
         Some("unavailable") => true,
@@ -535,8 +542,10 @@ async fn device_check_token<R: Runtime>(
 async fn device_check<R: Runtime>(
     app: tauri::AppHandle<R>,
     challenge: String,
+    fresh: Option<bool>,
 ) -> Result<serde_json::Value, String> {
     check_challenge(&challenge)?;
+    let fresh = fresh.unwrap_or(false);
     #[cfg(mobile)]
     let hash = {
         let mark = device_mark(&app)
@@ -545,7 +554,12 @@ async fn device_check<R: Runtime>(
         challenge_hash(&signed_text(&challenge, &mark))
     };
     #[cfg(target_os = "ios")]
-    let answer = ask(&app, "deviceCheck", serde_json::json!({ "hash": hash })).await?;
+    let answer = ask(
+        &app,
+        "deviceCheck",
+        serde_json::json!({ "hash": hash, "fresh": fresh }),
+    )
+    .await?;
     #[cfg(target_os = "android")]
     let answer = {
         let project = app
@@ -564,7 +578,7 @@ async fn device_check<R: Runtime>(
         let _ = app;
         serde_json::json!({ "kind": "unavailable" })
     };
-    check_answer(&answer)?;
+    check_answer(&answer, fresh)?;
     Ok(answer)
 }
 

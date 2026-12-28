@@ -2983,7 +2983,7 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-purchase"
-version = "0.1.0-alpha.6"
+version = "0.1.0-alpha.7"
 dependencies = [
  "serde_json",
  "tauri",
@@ -3006,6 +3006,17 @@ dependencies = [
  "tempfile",
  "ureq",
  "uuid",
+]
+
+[[package]]
+name = "tauri-plugin-revenuecat-native"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-plugin",
+ "tokio",
 ]
 
 [[package]]

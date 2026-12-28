@@ -1,0 +1,37 @@
+[package]
+name = "tauri-plugin-revenuecat-native"
+description = "Tauri plugin for RevenueCat: subscriptions, one-time purchases, hosted paywalls and Customer Center on iOS, Android and macOS"
+version = "0.1.0-alpha.1"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+documentation = "https://docs.rs/tauri-plugin-revenuecat-native"
+readme = "../../README.md"
+keywords = ["tauri", "tauri-plugin", "revenuecat", "in-app-purchase", "subscriptions"]
+categories = ["gui"]
+links = "tauri-plugin-revenuecat-native"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+tauri.workspace = true
+
+# The Mac waits on Swift's answer through a oneshot. See `src/macos.rs`.
+[target.'cfg(target_os = "macos")'.dependencies]
+tokio = { workspace = true, features = ["sync"] }
+
+[build-dependencies]
+tauri-plugin = { version = "2.6.3", features = ["build"] }
+
+[dev-dependencies]
+tauri = { workspace = true, features = ["test"] }
+
+# The workspace's lints, except `unsafe_code`: the workspace forbids it, and
+# the Mac's call into Swift over the C ABI needs it.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = "warn"
+pedantic = "warn"

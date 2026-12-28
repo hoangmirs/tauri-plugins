@@ -11,6 +11,7 @@ const COMMANDS: &[&str] = &[
     "finish",
     "unfinished",
     "keys",
+    "app_receipt",
 ];
 
 fn main() {

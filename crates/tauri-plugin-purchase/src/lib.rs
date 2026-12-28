@@ -2,7 +2,7 @@
 //! `StoreKit` 2 on iOS and macOS, the Play Billing Library on Android and the
 //! Microsoft Store on Windows.
 //!
-//! Eight commands, each answering JSON:
+//! Nine commands, each answering JSON:
 //!
 //! - `products { ids }` → `{ products: [{ id, price }] }`, the price as the
 //!   store writes it in the player's currency
@@ -21,6 +21,10 @@
 //!   and not yet finished
 //! - `keys { tickets: { collections, purchase } }` → `{ collections, purchase }`,
 //!   on Windows only: the keys that name this player to the app's own server
+//! - `app_receipt` → `{ jws }`, the App Store's signed receipt of the app
+//!   download (`StoreKit` 2's `AppTransaction`), or `null`. It answers `null`
+//!   on Android, Windows and Linux, before iOS 16 and macOS 13, in a build
+//!   Apple did not sign, and after any error. It never asks for a sign-in
 //!
 //! A consumable that completes later, such as a pending Android payment or an
 //! Apple purchase cut off by a closed app, arrives as the `arrived` event with
@@ -32,7 +36,8 @@
 //! either: a server that asks the store is the one check a phone cannot fake.
 //!
 //! On macOS only an app from the Mac App Store, or `TestFlight`, can buy. On
-//! Linux every command answers an error.
+//! Linux every command answers an error, except `app_receipt`, which answers
+//! `null`.
 //!
 //! The Microsoft Store tells the app less than the others do. On Windows:
 //!
@@ -182,6 +187,24 @@ async fn restore<R: Runtime>(
     ask(&app, "restore", serde_json::json!({ "ids": ids })).await
 }
 
+/// `{ jws }`, the App Store's signed receipt of the app download, or `null`.
+/// It is null on every system that has none, and after any error. Only iOS and
+/// macOS ask the store, so Android, Windows and Linux never reach a store.
+#[tauri::command]
+async fn app_receipt<R: Runtime>(app: tauri::AppHandle<R>) -> Result<serde_json::Value, String> {
+    #[cfg(any(target_os = "ios", target_os = "macos"))]
+    {
+        Ok(ask(&app, "appReceipt", serde_json::json!({}))
+            .await
+            .unwrap_or_else(|_| serde_json::json!({ "jws": null })))
+    }
+    #[cfg(not(any(target_os = "ios", target_os = "macos")))]
+    {
+        let _ = app;
+        Ok(serde_json::json!({ "jws": null }))
+    }
+}
+
 /// Registers the plugin: the Swift side on iOS and macOS, the Kotlin side on
 /// Android, the Microsoft Store on Windows, and commands that answer an error
 /// on Linux.
@@ -205,12 +228,20 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
         finish,
         unfinished,
         keys,
+        app_receipt,
         macos::register_listener,
         macos::remove_listener
     ]);
     #[cfg(not(target_os = "macos"))]
     let builder = builder.invoke_handler(tauri::generate_handler![
-        products, buy, owned, restore, finish, unfinished, keys
+        products,
+        buy,
+        owned,
+        restore,
+        finish,
+        unfinished,
+        keys,
+        app_receipt
     ]);
     builder
         .setup(|app, api| {

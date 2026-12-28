@@ -56,6 +56,18 @@ struct Owned: Encodable {
   let owned: [Held]
 }
 
+/// Writes `"jws": null` for no receipt: the default encoding leaves the key out.
+struct Receipt: Encodable {
+  let jws: String?
+
+  enum CodingKeys: String, CodingKey { case jws }
+
+  func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(jws, forKey: .jws)
+  }
+}
+
 enum Store {
   // A purchase can complete outside the purchase sheet: one a parent approves
   // later, or one cut off when the app closed. StoreKit delivers those here,
@@ -143,6 +155,19 @@ enum Store {
       out.append(Held(id: transaction.productID, proof: result.jwsRepresentation))
     }
     return Owned(owned: out)
+  }
+
+  // Never call `refresh` on the transaction: it asks the App Store and can
+  // show a sign-in sheet. `shared` reads what the device holds.
+  static func receipt() async -> Receipt {
+    guard #available(iOS 16, macOS 13, *) else { return Receipt(jws: nil) }
+    do {
+      let result = try await AppTransaction.shared
+      guard case .verified = result else { return Receipt(jws: nil) }
+      return Receipt(jws: result.jwsRepresentation)
+    } catch {
+      return Receipt(jws: nil)
+    }
   }
 
   // Apple asks apps to sync only when the player asks for it: it can show a

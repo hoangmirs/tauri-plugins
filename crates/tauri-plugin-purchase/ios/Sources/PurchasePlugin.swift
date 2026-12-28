@@ -61,6 +61,12 @@ class PurchasePlugin: Plugin {
     }
   }
 
+  @objc public func appReceipt(_ invoke: Invoke) {
+    Task {
+      invoke.resolve(await Store.receipt())
+    }
+  }
+
   @objc public func owned(_ invoke: Invoke) {
     guard let args = try? invoke.parseArgs(IdsArgs.self) else {
       invoke.reject("owned needs ids")

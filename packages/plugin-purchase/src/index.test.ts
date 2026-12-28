@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { mockIPC } from "@tauri-apps/api/mocks";
-import { buy, finish, onArrived, owned, products, restore, unfinished } from "./index.ts";
+import { appReceipt, buy, finish, onArrived, owned, products, restore, unfinished } from "./index.ts";
 
 test("outside Tauri the store cannot be asked, nothing has a price, and a purchase fails without rejecting", async () => {
   assert.deepEqual(await products(["app.pro"]), []);
@@ -73,4 +73,29 @@ test("outside Tauri nothing is open, nothing finishes and nothing arrives", asyn
   assert.equal(await unfinished(["app.pack"]), null);
   const stop = await onArrived(() => assert.fail("no event outside Tauri"));
   stop();
+});
+
+test("the app receipt is the jws the store answers, and null for no jws, an error or outside Tauri", async () => {
+  assert.equal(await appReceipt(), null);
+  const g = globalThis as Record<string, unknown>;
+  g.window = globalThis;
+  g.isTauri = true;
+  let answer: unknown = { jws: "a.b.c" };
+  mockIPC((cmd) => {
+    assert.equal(cmd, "plugin:purchase|app_receipt");
+    if (answer instanceof Error) throw answer;
+    return answer;
+  });
+  try {
+    assert.equal(await appReceipt(), "a.b.c");
+    answer = { jws: null };
+    assert.equal(await appReceipt(), null);
+    answer = { jws: "" };
+    assert.equal(await appReceipt(), null);
+    answer = new Error("no");
+    assert.equal(await appReceipt(), null);
+  } finally {
+    delete g.isTauri;
+    delete g.window;
+  }
 });
