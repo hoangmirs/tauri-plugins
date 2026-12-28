@@ -10,6 +10,7 @@ const COMMANDS: &[&str] = &[
     "restore",
     "finish",
     "unfinished",
+    "keys",
     "app_receipt",
 ];
 

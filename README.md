@@ -856,6 +856,7 @@ never leaves the plugin:
 | iOS, iPadOS | 16 random bytes in a Keychain item of its own, made at the first call |
 | macOS | 16 random bytes in the login Keychain, made at the first call |
 | Android 8.0 and later | `ANDROID_ID`, which stays the same for one signing key on one device and user |
+| Windows | Windows' id of the computer for apps of one publisher (`GetSystemIdForPublisher`) |
 | Elsewhere | none: `null` |
 
 `get` cannot read the iOS mark item. Two first calls at the same moment make
@@ -921,7 +922,7 @@ const check = await invoke("plugin:keep|device_check", { challenge: serverChalle
 const ref = await invoke<string | null>("plugin:keep|install_referrer");
 ```
 
-### The cloud copy (iOS and macOS)
+### The cloud copy (iOS, macOS and Windows)
 
 `cloud_get` and `cloud_set` keep one text a name in the private `CloudKit`
 database of the app's first iCloud container, in an encrypted field. The copy
@@ -958,6 +959,22 @@ or `_`, and does not start with `_`. A value is at most 900 KiB. A name of
 
 The event `cloudChange` (`{ reason: "account" }`) comes when the device's
 iCloud account changes. Listen with `addPluginListener("keep", "cloudChange", …)`.
+
+On Windows the copy is a file in the app's own folder of the player's OneDrive.
+The Windows side type-checks on a Mac and has not run yet. It needs an app
+registration with Microsoft Entra that takes personal accounts and names the
+redirect address `ms-appx-web://microsoft.aad.brokerplugin/<client id>`:
+
+```rust
+tauri_plugin_keep::Builder::new().cloud(true).cloud_client_id("<client id>")
+```
+
+The player gives the app its folder once, on the screen that `cloud_connect`
+opens. Until then `cloud_status` answers `out`. The commands and errors are the
+same as above. The player can open the folder, so the text is scrambled with the
+mark's salt, and a file that the app did not write reads as a tag with no value.
+That stops a text editor, not a person who takes the app apart. No `cloudChange`
+comes on Windows. `cloud_connect` answers as `cloud_status` everywhere else.
 
 Before a release, deploy the schema to production in CloudKit Console. The
 field is `text`, an encrypted string, on both record types.
@@ -1039,6 +1056,20 @@ A signing key that exists but cannot be used counts as gone. The plugin
 deletes it, and the next `read` answers `restored`. A Keychain or Keystore
 that cannot open is still an error.
 
+A signing key can also load and then refuse to sign, as a StrongBox key does
+on some phones. Every later `write` would fail, and the value signed before
+would read `verified` for ever. So a `write` whose signing fails tries the
+signing key once more. When it still refuses, the plugin makes a successor
+and signs with it: on Android outside StrongBox, on iOS and the Mac
+in the Secure Enclave again, or else as a software key. The plugin keeps the
+successor only when it signs. The older signing key stays, and still verifies
+every value it signed, so no value turns `tampered`. On Android an older key
+verifies from a copy of its public half, outside the Keystore. A device keeps
+at most four signing keys. After that, or when no new key signs, the `write` is an
+error as before. Only a failed signing makes a successor. A stored value that
+fails its check never does. Windows makes no successor: it deletes a chip's
+key that does not sign at the next start, and the value then reads `restored`.
+
 The signature covers the key name and the value. A signature cannot move from
 one key name to another.
 
@@ -1058,6 +1089,13 @@ one key name to another.
   rules exclude it. Auto Backup never includes a Keystore signing key. A
   restored file therefore arrives without its signing key. The first read
   after a restore answers `restored` and signs the value again.
+- **Windows:** one file for each key name, `vault-<key name>.sav`, in the app's
+  folder in the person's Saved Games. The Store removes a packaged app's own
+  data with the app, and leaves this folder. A person can open it, and a changed
+  file reads `tampered`. Name the folder with `Builder::folder`. A change of the
+  name after a release leaves every value behind. The signing key lives in the
+  computer's security chip, or in Windows' own key store without one. A person
+  who deletes the signing key and edits the file gets `restored`.
 
 ### Limits
 
@@ -1066,14 +1104,15 @@ one key name to another.
   that value. Every other key name reads `tampered`. Keep one key name for each
   app, or expect `tampered` for the other key names.
 - A read that finds a value whose signing key is gone makes a new signing key.
-  When the signing or the save that follows fails, that read is an error. The
-  next read answers `tampered`.
+  When no signing key of the device signs, or the save that follows fails,
+  that read is an error. The next read answers `tampered`.
 - A `write` that fails after it makes the first signing key is also an error.
   The signing key stays.
 - A value is at most 64 KiB of UTF-8 text.
 - A key name is 1 to 64 ASCII letters, digits, `.`, `-` or `_`.
 - The plugin works on iOS 14 or later, on Android 8 (API 26) or later, and
-  on macOS 10.15 or later. On Windows and Linux both commands answer an error.
+  on macOS 10.15 or later. The Windows side type-checks on a Mac and has not
+  run yet. On Linux both commands answer an error.
 - On the Mac the app needs an App ID entitlement
   (`com.apple.application-identifier`), as a Mac App Store build has. Without
   it, as in a dev build or a Developer ID download, a `read` finds nothing and
@@ -1083,7 +1122,7 @@ one key name to another.
 ### Setup (Rust)
 
 ```toml
-tauri-plugin-vault = "=0.1.0-alpha.3"
+tauri-plugin-vault = "=0.1.0-alpha.5"
 ```
 
 ```rust
@@ -1112,9 +1151,9 @@ const { value, state: checked } = await invoke<{
 ## `tauri-plugin-purchase`
 
 Buys and restores one-time purchases, and sells consumables, through the device's own store:
-StoreKit 2 on iOS 15 and later and on macOS 12 and later, and the Play
-Billing Library 9 on Android. On Windows and Linux every command answers an
-error, and the TypeScript side reads that as a store it cannot ask.
+StoreKit 2 on iOS 15 and later and on macOS 12 and later, the Play Billing
+Library 9 on Android, and the Microsoft Store on Windows. On Linux every
+command answers an error, and the TypeScript side reads that as a store it cannot ask.
 
 iOS and macOS run the same StoreKit code (`ios/Sources/Store.swift`). On the
 Mac, `build.rs` compiles it with `swiftc` for each architecture, so a
@@ -1131,6 +1170,28 @@ The plugin never decides that a player owns something. It hands the app a
 
 A proof can be copied, so a server that only reads it proves nothing. Ask the
 store each time.
+
+### Windows
+
+The Windows side type-checks on a Mac and has not run against the Store yet.
+
+The Microsoft Store answers only an app that was installed from it. It tells
+the app less than the other stores do, so call the plugin by name there:
+
+- A non-consumable's `proof` is the Store's product id. It proves nothing to a
+  server. The Store keeps the licence on the computer, and `owned` reads it with
+  no network.
+- `buy` of a consumable answers `{ state: "bought" }`, with no `tx`.
+  `unfinished` answers an error, and nothing arrives as `arrived`.
+- `keys { tickets: { collections, purchase } }` answers
+  `{ collections, purchase }`: the player's Store ID keys. The app's server gets
+  the two tickets from Microsoft Entra, and asks the Store with the keys which
+  orders are open or refunded.
+- `finish { id, tx }` needs the product's id too. `tx` is the order's id from
+  the server. A second call for one order takes nothing more.
+
+Give each consumable the type "developer-managed" in Partner Center, and each
+product the id that the other stores use.
 
 ### What the plugin does on its own
 

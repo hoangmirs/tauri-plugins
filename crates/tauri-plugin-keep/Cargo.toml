@@ -23,6 +23,22 @@ security-framework = "3.7.0"
 # The Mac waits on Swift's answer through a oneshot; see `src/cloud_mac.rs`.
 tokio = { workspace = true, features = ["sync"] }
 
+[target.'cfg(windows)'.dependencies]
+tokio = { workspace = true, features = ["sync"] }
+windows = { version = "0.62.2", features = [
+  "Foundation_Collections",
+  "Security_Authentication_Web_Core",
+  "Security_Credentials",
+  "Security_Cryptography",
+  "Storage_Streams",
+  "System_Profile",
+  "Web_Http_Filters",
+  "Web_Http_Headers",
+  "Win32_Foundation",
+  "Win32_System_WinRT",
+] }
+windows-future = "0.3.2"
+
 [build-dependencies]
 tauri-plugin = { version = "2.6.3", features = ["build"] }
 
@@ -33,8 +49,9 @@ tauri = { workspace = true, features = ["test"] }
 tokio = { workspace = true, features = ["sync", "rt"] }
 
 # The workspace's lints, except `unsafe_code`: the workspace forbids it, and
-# the Mac's call into Swift over the C ABI needs it. `deny` keeps it out of
-# everything but `src/cloud_mac.rs`, which allows it.
+# the Mac's call into Swift over the C ABI and Windows' account screen need it.
+# `deny` keeps it out of everything but `src/cloud_mac.rs` and `src/windows.rs`,
+# which allow it.
 [lints.rust]
 unsafe_code = "deny"
 

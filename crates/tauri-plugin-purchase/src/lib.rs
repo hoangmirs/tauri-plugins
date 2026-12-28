@@ -1,7 +1,8 @@
 //! `tauri-plugin-purchase`: one-time purchases through the device's own store,
-//! `StoreKit` 2 on iOS and macOS and the Play Billing Library on Android.
+//! `StoreKit` 2 on iOS and macOS, the Play Billing Library on Android and the
+//! Microsoft Store on Windows.
 //!
-//! Eight commands, each answering JSON:
+//! Nine commands, each answering JSON:
 //!
 //! - `products { ids }` → `{ products: [{ id, price }] }`, the price as the
 //!   store writes it in the player's currency
@@ -13,10 +14,13 @@
 //!   owns now. A refunded purchase is not in it
 //! - `restore { ids }` → the same as `owned`, after asking the store to bring
 //!   back past purchases
-//! - `finish { tx }` → `{}`, finishes a consumable on iOS and macOS and consumes
-//!   it on Android, once the app has claimed it
+//! - `finish { tx, id? }` → `{}`, finishes a consumable on iOS and macOS and
+//!   consumes it on Android, once the app has claimed it. Windows needs `id`,
+//!   the product's
 //! - `unfinished { ids }` → `{ open: [{ id, tx }] }`, the consumables bought
 //!   and not yet finished
+//! - `keys { tickets: { collections, purchase } }` → `{ collections, purchase }`,
+//!   on Windows only: the keys that name this player to the app's own server
 //! - `app_receipt` → `{ jws }`, the App Store's signed receipt of the app
 //!   download (`StoreKit` 2's `AppTransaction`), or `null`. It answers `null`
 //!   on Android, Windows and Linux, before iOS 16 and macOS 13, in a build
@@ -32,14 +36,28 @@
 //! either: a server that asks the store is the one check a phone cannot fake.
 //!
 //! On macOS only an app from the Mac App Store, or `TestFlight`, can buy. On
-//! Windows and Linux every command answers an error, except `app_receipt`,
-//! which answers `null`.
+//! Linux every command answers an error, except `app_receipt`, which answers
+//! `null`.
+//!
+//! The Microsoft Store tells the app less than the others do. On Windows:
+//!
+//! - `proof` is the Store's id of the product, which any copy of the app knows.
+//!   It proves nothing to a server
+//! - a consumable's `buy` answers no `tx`, `unfinished` answers an error, and
+//!   nothing arrives as `arrived`. The app's server gets Microsoft's two tickets,
+//!   the app turns them into keys with `keys`, and the server asks the Store
+//!   which orders are open. Pass such an order's id to `finish` as `tx`
+//! - only a copy installed from the Store can buy
 
 use tauri::plugin::{Builder, TauriPlugin};
 use tauri::Runtime;
 
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(any(windows, test))]
+mod microsoft;
+#[cfg(windows)]
+mod windows;
 
 #[cfg(target_os = "ios")]
 tauri::ios_plugin_binding!(init_plugin_purchase);
@@ -72,11 +90,20 @@ async fn ask<R: Runtime>(
     macos::ask(method, args).await
 }
 
-#[cfg(not(any(mobile, target_os = "macos")))]
-const NO_STORE: &str = "Purchases need the App Store or Google Play, on iOS, Android or macOS";
+#[cfg(windows)]
+async fn ask<R: Runtime>(
+    app: &tauri::AppHandle<R>,
+    method: &str,
+    args: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    windows::ask(app, method, args).await
+}
+
+#[cfg(not(any(mobile, target_os = "macos", windows)))]
+const NO_STORE: &str = "Purchases need a store: iOS, Android, macOS or Windows has one";
 
 // Async only to share the commands' shape with the platforms that wait.
-#[cfg(not(any(mobile, target_os = "macos")))]
+#[cfg(not(any(mobile, target_os = "macos", windows)))]
 #[allow(clippy::unused_async)]
 async fn ask<R: Runtime>(
     _app: &tauri::AppHandle<R>,
@@ -120,8 +147,28 @@ async fn owned<R: Runtime>(
 async fn finish<R: Runtime>(
     app: tauri::AppHandle<R>,
     tx: String,
+    id: Option<String>,
 ) -> Result<serde_json::Value, String> {
-    ask(&app, "finish", serde_json::json!({ "tx": tx })).await
+    let args = match id {
+        Some(id) => serde_json::json!({ "tx": tx, "id": id }),
+        None => serde_json::json!({ "tx": tx }),
+    };
+    ask(&app, "finish", args).await
+}
+
+#[tauri::command]
+#[cfg_attr(not(windows), allow(clippy::unused_async))] // Async everywhere, so Windows can wait.
+async fn keys<R: Runtime>(
+    app: tauri::AppHandle<R>,
+    tickets: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    #[cfg(windows)]
+    return ask(&app, "keys", serde_json::json!({ "tickets": tickets })).await;
+    #[cfg(not(windows))]
+    {
+        let _ = (app, tickets);
+        Err("Only the Microsoft Store makes keys".into())
+    }
 }
 
 #[tauri::command]
@@ -159,7 +206,8 @@ async fn app_receipt<R: Runtime>(app: tauri::AppHandle<R>) -> Result<serde_json:
 }
 
 /// Registers the plugin: the Swift side on iOS and macOS, the Kotlin side on
-/// Android, and commands that answer an error on Windows and Linux.
+/// Android, the Microsoft Store on Windows, and commands that answer an error
+/// on Linux.
 ///
 /// Register it at launch. On iOS and macOS it then finishes non-consumable
 /// purchases that complete while the app is closed, such as one a parent
@@ -179,6 +227,7 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
         restore,
         finish,
         unfinished,
+        keys,
         app_receipt,
         macos::register_listener,
         macos::remove_listener
@@ -191,6 +240,7 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
         restore,
         finish,
         unfinished,
+        keys,
         app_receipt
     ]);
     builder

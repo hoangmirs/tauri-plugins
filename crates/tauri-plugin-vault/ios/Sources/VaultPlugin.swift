@@ -48,6 +48,10 @@ class VaultPlugin: Plugin {
     answer(invoke, "makeKey failed") { try vault.makeKey() }
   }
 
+  @objc public func renewKey(_ invoke: Invoke) {
+    answer(invoke, "renewKey failed") { try vault.renewKey() }
+  }
+
   @objc public func sign(_ invoke: Invoke) {
     guard let args = try? invoke.parseArgs(SignArgs.self) else {
       invoke.reject("sign needs a base64 msg")

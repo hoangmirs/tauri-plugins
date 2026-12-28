@@ -9,5 +9,6 @@ permissions = [
   "allow-restore",
   "allow-finish",
   "allow-unfinished",
+  "allow-keys",
   "allow-app-receipt",
 ]

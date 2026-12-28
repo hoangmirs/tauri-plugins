@@ -50,15 +50,21 @@
 //! - `install_referrer` → the `ref` value of the Play install referrer, on
 //!   Android, at the first call after an install. `null` after that and elsewhere.
 //!
-//! The cloud copy, on iOS and macOS, once the app turns it on with
-//! [`Builder::cloud`]: one text a name, in the private `CloudKit` database of
-//! the app's first iCloud container, in an encrypted field. It follows the
-//! player's Apple account to every device, and never reaches the app's own
+//! The cloud copy, on iOS, macOS and Windows, once the app turns it on with
+//! [`Builder::cloud`]: one text a name. On iOS and macOS it is in the private
+//! `CloudKit` database of the app's first iCloud container, in an encrypted
+//! field. On Windows it is a file in the app's own folder of the player's
+//! `OneDrive`, scrambled with the mark's salt. The player can open that folder,
+//! so a file that this app did not write reads as a copy with no text. The copy
+//! follows the player's account to every device, and never reaches the app's own
 //! servers.
 //!
 //! - `cloud_status` → `{ account }`: `in`, `wait` (signed in, but `CloudKit`
 //!   cannot answer now), `out` (no account) or `none` (no cloud here). See
 //!   [`account_of`].
+//! - `cloud_connect` → `{ account }`, after the account screen on Windows, where
+//!   the player lets the app use its folder once. The same as `cloud_status`
+//!   everywhere else.
 //! - `cloud_get { name }` → `{ value, tag }`, both `null` when nothing is kept
 //!   under `name`.
 //! - `cloud_set { name, value, tag }` → `{ tag }`. `tag` is the one the last
@@ -68,7 +74,7 @@
 //! A cloud command fails with a message that starts with `conflict`,
 //! `too large`, `full` (the account's storage), `offline` or `out`, or with
 //! `cloud: ` and Apple's text. The event `cloudChange` (`{ reason: "account" }`)
-//! comes when the device's iCloud account changes.
+//! comes when the device's iCloud account changes. On Windows nothing tells.
 //!
 //! Everywhere else, and wherever the app did not turn the cloud on,
 //! `cloud_status` answers `none`, `cloud_get` answers two `null`s and
@@ -278,9 +284,12 @@ struct Options {
     // Read on Android only.
     #[allow(dead_code)]
     cloud_project_number: Option<u64>,
-    // Read on iOS and macOS only.
+    // Read on iOS, macOS and Windows only.
     #[allow(dead_code)]
     cloud: bool,
+    // Read on Windows only.
+    #[allow(dead_code)]
+    cloud_client_id: Option<String>,
 }
 
 /// Registers the plugin with the app's own settings.
@@ -293,6 +302,7 @@ impl Default for Builder {
             mark_salt: DEFAULT_MARK_SALT.to_owned(),
             cloud_project_number: None,
             cloud: false,
+            cloud_client_id: None,
         })
     }
 }
@@ -328,8 +338,18 @@ impl Builder {
         self
     }
 
+    /// The client id of the app's registration with Microsoft, which the cloud
+    /// copy on Windows needs. Without it, `cloud_status` on Windows answers
+    /// `none`. The registration takes personal accounts, and names the redirect
+    /// address `ms-appx-web://microsoft.aad.brokerplugin/<client id>`.
+    #[must_use]
+    pub fn cloud_client_id(mut self, id: impl Into<String>) -> Self {
+        self.0.cloud_client_id = Some(id.into());
+        self
+    }
+
     /// The plugin: the Swift side on iOS, the Kotlin side on Android, the
-    /// Keychain on macOS, and commands that keep nothing everywhere else.
+    /// Keychain on macOS, Windows' own calls on Windows, and commands that keep nothing everywhere else.
     #[must_use]
     pub fn build<R: Runtime>(self) -> TauriPlugin<R> {
         let options = self.0;
@@ -348,6 +368,7 @@ impl Builder {
             cloud_status,
             cloud_get,
             cloud_set,
+            cloud_connect,
             cloud_mac::register_listener,
             cloud_mac::remove_listener
         ]);
@@ -362,7 +383,8 @@ impl Builder {
             install_referrer,
             cloud_status,
             cloud_get,
-            cloud_set
+            cloud_set,
+            cloud_connect
         ]);
         builder
             .setup(move |app, _api| {
@@ -487,7 +509,9 @@ async fn device_mark<R: Runtime>(app: &tauri::AppHandle<R>) -> Result<Option<Str
     let raw = text_of(&ask(app, "markRaw", serde_json::json!({})).await?);
     #[cfg(target_os = "macos")]
     let raw = mac::raw(&format!("{}.keep-mark", app.config().identifier));
-    #[cfg(not(any(mobile, target_os = "macos")))]
+    #[cfg(windows)]
+    let raw = windows::raw();
+    #[cfg(not(any(mobile, target_os = "macos", windows)))]
     let raw: Option<String> = None;
     Ok(raw.and_then(|r| mark_of(&salt, &r)))
 }
@@ -576,7 +600,12 @@ async fn install_referrer<R: Runtime>(app: tauri::AppHandle<R>) -> Result<Option
 fn cloud_on<R: Runtime>(app: &tauri::AppHandle<R>) -> bool {
     #[cfg(any(target_os = "ios", target_os = "macos"))]
     return app.state::<Options>().cloud;
-    #[cfg(not(any(target_os = "ios", target_os = "macos")))]
+    #[cfg(windows)]
+    {
+        let options = app.state::<Options>();
+        options.cloud && options.cloud_client_id.is_some()
+    }
+    #[cfg(not(any(target_os = "ios", target_os = "macos", windows)))]
     {
         let _ = app;
         false
@@ -597,7 +626,9 @@ async fn cloud_ask<R: Runtime>(
         let _ = app;
         return cloud_mac::ask(method, args).await;
     }
-    #[cfg(not(any(target_os = "ios", target_os = "macos")))]
+    #[cfg(windows)]
+    return windows::ask(app, method, args).await;
+    #[cfg(not(any(target_os = "ios", target_os = "macos", windows)))]
     {
         let _ = (app, method, args);
         Err("no cloud here".into())
@@ -606,10 +637,29 @@ async fn cloud_ask<R: Runtime>(
 
 #[tauri::command]
 async fn cloud_status<R: Runtime>(app: tauri::AppHandle<R>) -> Result<serde_json::Value, String> {
-    if !cloud_on(&app) {
+    account_from(&app, "cloudStatus").await
+}
+
+/// Only Windows has a screen of its own to open. Elsewhere the device's
+/// account is enough.
+#[tauri::command]
+async fn cloud_connect<R: Runtime>(app: tauri::AppHandle<R>) -> Result<serde_json::Value, String> {
+    let method = if cfg!(windows) {
+        "cloudConnect"
+    } else {
+        "cloudStatus"
+    };
+    account_from(&app, method).await
+}
+
+async fn account_from<R: Runtime>(
+    app: &tauri::AppHandle<R>,
+    method: &str,
+) -> Result<serde_json::Value, String> {
+    if !cloud_on(app) {
         return Ok(serde_json::json!({ "account": "none" }));
     }
-    let answer = cloud_ask(&app, "cloudStatus", serde_json::json!({})).await?;
+    let answer = cloud_ask(app, method, serde_json::json!({})).await?;
     let raw = answer
         .get("account")
         .and_then(|v| v.as_str())
@@ -658,6 +708,10 @@ async fn cloud_set<R: Runtime>(
 
 #[cfg(target_os = "macos")]
 mod cloud_mac;
+#[cfg(any(windows, test))]
+mod drive;
+#[cfg(windows)]
+mod windows;
 
 #[cfg(target_os = "macos")]
 mod mac {

@@ -9,9 +9,14 @@
 //! signed with an App ID entitlement can use the vault: a Mac App Store build
 //! has one. On Android the value is a file in the app's data and the
 //! key lives in the Keystore, in `StrongBox` or the TEE when the phone has one.
+//! On Windows the value is a file in the person's Saved Games folder, which an
+//! uninstall leaves, and the key lives in the computer's security chip, or in
+//! Windows' own key store without one. See [`Builder::folder`].
 //! A key is made at the first `write`, or at a `read` that finds a value
 //! whose key is gone. A device that cannot make one stores the value without a
-//! signature.
+//! signature. A key that is there and refuses to sign gets a successor at that
+//! `write`: on Android outside `StrongBox`. The older key stays and still
+//! checks what it signed. Windows makes no successor.
 //!
 //! Two commands:
 //!
@@ -32,13 +37,15 @@
 //! A stored value that cannot be verified is `tampered`, never an error. An
 //! error means a Keychain or Keystore call failed.
 //!
-//! On Windows and Linux both commands answer an error. On a Mac without the
+//! On Linux both commands answer an error. On a Mac without the
 //! entitlement, such as a dev build, the Keychain refuses (-34018) and both
 //! commands answer an error.
 
 pub mod core;
+#[cfg(any(windows, test))]
+mod files;
 
-use tauri::plugin::{Builder, TauriPlugin};
+use tauri::plugin::{Builder as PluginBuilder, TauriPlugin};
 use tauri::Runtime;
 
 #[cfg(target_os = "ios")]
@@ -46,6 +53,8 @@ tauri::ios_plugin_binding!(init_plugin_vault);
 
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(windows)]
+mod windows;
 
 /// The platform's side as JSON calls, one method and its arguments each: the
 /// Swift or Kotlin plugin on a phone, the Swift bridge on the Mac.
@@ -110,6 +119,10 @@ mod bridge {
             self.level("makeKey").await
         }
 
+        async fn renew_key(&self) -> Result<Option<Level>, String> {
+            self.level("renewKey").await
+        }
+
         async fn sign(&self, msg: &[u8]) -> Result<Vec<u8>, String> {
             let answer = self
                 .0
@@ -167,8 +180,10 @@ struct Written {
 type Platform<R> = bridge::Bridge<mobile::Mobile<R>>;
 #[cfg(target_os = "macos")]
 type Platform<R> = bridge::Bridge<macos::Swift<R>>;
+#[cfg(windows)]
+type Platform<R> = windows::Local<R>;
 
-#[cfg(any(mobile, target_os = "macos"))]
+#[cfg(any(mobile, target_os = "macos", windows))]
 #[tauri::command]
 async fn read<R: Runtime>(app: tauri::AppHandle<R>, key: String) -> Result<core::Read, String> {
     use tauri::Manager;
@@ -176,7 +191,7 @@ async fn read<R: Runtime>(app: tauri::AppHandle<R>, key: String) -> Result<core:
     core::read(app.state::<Platform<R>>().inner(), &key).await
 }
 
-#[cfg(any(mobile, target_os = "macos"))]
+#[cfg(any(mobile, target_os = "macos", windows))]
 #[tauri::command]
 async fn write<R: Runtime>(
     app: tauri::AppHandle<R>,
@@ -190,10 +205,10 @@ async fn write<R: Runtime>(
     Ok(Written { state })
 }
 
-#[cfg(not(any(mobile, target_os = "macos")))]
+#[cfg(not(any(mobile, target_os = "macos", windows)))]
 const NO_VAULT: &str = "no vault on this platform";
 
-#[cfg(not(any(mobile, target_os = "macos")))]
+#[cfg(not(any(mobile, target_os = "macos", windows)))]
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)] // Tauri hands command arguments over by value.
 fn read(key: String) -> Result<core::Read, String> {
@@ -201,7 +216,7 @@ fn read(key: String) -> Result<core::Read, String> {
     Err(NO_VAULT.into())
 }
 
-#[cfg(not(any(mobile, target_os = "macos")))]
+#[cfg(not(any(mobile, target_os = "macos", windows)))]
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)] // Tauri hands command arguments over by value.
 fn write(key: String, value: String) -> Result<Written, String> {
@@ -210,32 +225,69 @@ fn write(key: String, value: String) -> Result<Written, String> {
     Err(NO_VAULT.into())
 }
 
-/// Registers the plugin: the Swift or Kotlin side on a phone, the Swift bridge
-/// on the Mac, and commands that answer an error everywhere else.
+/// Registers the plugin with the app's own settings.
+#[derive(Clone, Debug, Default)]
+pub struct Builder {
+    // Read on Windows only.
+    #[allow(dead_code)]
+    folder: Option<String>,
+}
+
+impl Builder {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The app's folder in Saved Games, on Windows: one plain name. The app's
+    /// identifier stands in for none. The person sees it, and a change after a
+    /// release leaves every value behind.
+    #[must_use]
+    pub fn folder(mut self, name: impl Into<String>) -> Self {
+        self.folder = Some(name.into());
+        self
+    }
+
+    /// The plugin: the Swift or Kotlin side on a phone, the Swift bridge on the
+    /// Mac, Windows' key store on Windows, and commands that answer an error
+    /// everywhere else.
+    #[must_use]
+    pub fn build<R: Runtime>(self) -> TauriPlugin<R> {
+        PluginBuilder::new("vault")
+            .invoke_handler(tauri::generate_handler![read, write])
+            .setup(move |app, api| {
+                #[cfg(mobile)]
+                {
+                    use tauri::Manager;
+                    #[cfg(target_os = "android")]
+                    let handle =
+                        api.register_android_plugin("dev.hoangmirs.vault", "VaultPlugin")?;
+                    #[cfg(target_os = "ios")]
+                    let handle = api.register_ios_plugin(init_plugin_vault)?;
+                    app.manage(bridge::Bridge(mobile::Mobile(handle)));
+                }
+                #[cfg(target_os = "macos")]
+                {
+                    use tauri::Manager;
+                    app.manage(bridge::Bridge(macos::Swift::<R>::new()));
+                }
+                #[cfg(windows)]
+                {
+                    use tauri::Manager;
+                    let id = &app.config().identifier;
+                    let folder = self.folder.as_deref().unwrap_or(id);
+                    app.manage(windows::Local::<R>::new(folder, id)?);
+                }
+                #[cfg(not(mobile))]
+                let _ = (app, api);
+                Ok(())
+            })
+            .build()
+    }
+}
+
+/// Registers the plugin with the default settings.
 #[must_use]
 pub fn init<R: Runtime>() -> TauriPlugin<R> {
-    Builder::new("vault")
-        .invoke_handler(tauri::generate_handler![read, write])
-        .setup(|app, api| {
-            #[cfg(mobile)]
-            {
-                use tauri::Manager;
-                #[cfg(target_os = "android")]
-                let handle = api.register_android_plugin("dev.hoangmirs.vault", "VaultPlugin")?;
-                #[cfg(target_os = "ios")]
-                let handle = api.register_ios_plugin(init_plugin_vault)?;
-                app.manage(bridge::Bridge(mobile::Mobile(handle)));
-            }
-            #[cfg(target_os = "macos")]
-            {
-                use tauri::Manager;
-                app.manage(bridge::Bridge(macos::Swift::<R>::new()));
-            }
-            #[cfg(not(any(mobile, target_os = "macos")))]
-            let _ = (app, api);
-            #[cfg(target_os = "macos")]
-            let _ = api;
-            Ok(())
-        })
-        .build()
+    Builder::new().build()
 }

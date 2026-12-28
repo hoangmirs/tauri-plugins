@@ -12,6 +12,7 @@ const COMMANDS: &[&str] = &[
     "cloud_status",
     "cloud_get",
     "cloud_set",
+    "cloud_connect",
     "register_listener",
     "remove_listener",
 ];

@@ -107,9 +107,20 @@ pub trait Native: Send + Sync {
     /// that key's level and never replaces it. `Ok(None)` when the device
     /// cannot make a key.
     async fn make_key(&self) -> Result<Option<Level>, String>;
+    /// Called when a key is there and `sign` failed. When that key signs
+    /// after all, answers its level and makes nothing: the refusal has passed,
+    /// or another write made the key a moment ago. Else makes the next key,
+    /// which signs from now on, and answers its level. The platform keeps the
+    /// new key only when it signs, and keeps the older keys: `verify` still
+    /// checks what they signed. `Ok(None)` when the device cannot make another
+    /// key that signs. The older key then stays the one that signs.
+    async fn renew_key(&self) -> Result<Option<Level>, String>;
+    /// Signs with the newest key.
     async fn sign(&self, msg: &[u8]) -> Result<Vec<u8>, String>;
+    /// Whether one of the device's keys made the signature: the newest, or an
+    /// older one that `renew_key` replaced.
     /// Answers `Ok(false)` for any signature the system cannot parse or check
-    /// against the key, such as one with a bad encoding. Answers `Err` only
+    /// against a key, such as one with a bad encoding. Answers `Err` only
     /// when the key store itself fails, for example when the key cannot be
     /// loaded. An `Err` here would let a person with root turn `Tampered` into
     /// an error by breaking the stored signature.
@@ -132,8 +143,24 @@ fn parse(text: &str) -> Option<Envelope> {
         .filter(|e| e.v == ENVELOPE_VERSION)
 }
 
+/// Signs `value` and stores it. A key that is there and does not sign would
+/// refuse every later write, while the value it once signed still verifies: the
+/// device then reads one old value for ever. So a refusal makes the next key,
+/// and that key signs. The older key stays, so a write that stops here leaves
+/// the stored value `Verified`, and so does every value under another name.
+///
+/// Only a failed `sign` leads here. A stored value that fails its check never
+/// does: `read` signs nothing while a key is there.
 async fn save_signed(n: &dyn Native, key: &str, value: &str) -> Result<(), String> {
-    let sig = n.sign(&message(key, value)).await?;
+    let msg = message(key, value);
+    let sig = match n.sign(&msg).await {
+        Ok(sig) => sig,
+        Err(refused) => match n.renew_key().await {
+            Ok(Some(_)) => n.sign(&msg).await?,
+            Ok(None) => return Err(refused),
+            Err(e) => return Err(format!("{refused}, and no new key: {e}")),
+        },
+    };
     save_envelope(n, key, value, Some(STANDARD.encode(sig))).await
 }
 
@@ -173,9 +200,10 @@ pub async fn read(n: &dyn Native, key: &str) -> Result<Read, String> {
 
     let state = if n.key_level().await?.is_none() {
         if n.make_key().await?.is_some() {
-            // The key exists before the value is signed again. When `sign` or
-            // `save` then fails, this read is an error and the next read is
-            // `Tampered`: the stored signature belongs to the lost key.
+            // The key exists before the value is signed again. When no key
+            // of the device signs, or `save` fails, this read is an error and
+            // the next read is `Tampered`: the stored signature belongs to
+            // the lost key.
             save_signed(n, key, &value).await?;
             State::Restored
         } else if sig.is_none() {
@@ -196,8 +224,10 @@ pub async fn read(n: &dyn Native, key: &str) -> Result<Read, String> {
 /// Stores `value` under `key`, signed when the device has a key or can make
 /// one.
 ///
-/// The key exists before the value is signed. When `sign` or `save` then
-/// fails on a first write, the write is an error and the key stays.
+/// The key exists before the value is signed. When `save` then fails on a
+/// first write, the write is an error and the key stays. A key that does not
+/// sign is replaced, as `save_signed` says. When no key of the device signs,
+/// the write is an error and the stored value stays as it was.
 ///
 /// # Errors
 /// A `Native` call failed.

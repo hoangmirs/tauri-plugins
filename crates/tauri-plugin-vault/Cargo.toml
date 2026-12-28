@@ -1,7 +1,7 @@
 [package]
 name = "tauri-plugin-vault"
 description = "Tauri plugin that keeps a value signed by a key on the device, so an edit made outside the app fails its check"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.5"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -19,16 +19,26 @@ serde.workspace = true
 serde_json.workspace = true
 tauri.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+sha2 = "0.11.3"
+windows = { version = "0.62.2", features = [
+  "Win32_Foundation",
+  "Win32_Security_Cryptography",
+  "Win32_System_Com",
+  "Win32_UI_Shell",
+] }
+
 [build-dependencies]
 tauri-plugin = { version = "2.6.3", features = ["build"] }
 
 [dev-dependencies]
 tauri = { workspace = true, features = ["test"] }
+tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "rt"] }
 
 # The workspace's lints, except `unsafe_code`: the workspace forbids it, and
-# the Mac's call into Swift over the C ABI needs it. `deny` keeps it out of
-# everything but `src/macos.rs`, which allows it.
+# the Mac's call into Swift over the C ABI and Windows' key calls need it. `deny`
+# keeps it out of everything but `src/macos.rs` and `src/windows.rs`, which allow it.
 [lints.rust]
 unsafe_code = "deny"
 

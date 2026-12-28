@@ -58,10 +58,20 @@ struct VaultError: Error {
 /// A value is one Keychain item a key. A device key signs the values: a Secure
 /// Enclave key when the device has one, else a software key in the Keychain.
 /// Both stay on this device and are never synchronized.
+///
+/// A key that is there and refuses to sign gets a successor, under the next
+/// number. The newest key signs. Every key still checks the values it signed.
 final class Vault {
   private let bundleId = Bundle.main.bundleIdentifier ?? "app"
   private var service: String { bundleId + ".vault" }
-  private var keyTag: Data { Data((bundleId + ".vault.key").utf8) }
+
+  /// A device that used up this many keys makes no more.
+  private let keysMax = 4
+
+  /// The first key has the tag every earlier version gave it.
+  private func keyTag(_ number: Int) -> Data {
+    Data((bundleId + ".vault.key" + (number == 1 ? "" : ".\(number)")).utf8)
+  }
   private let accessible = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
   private let algorithm = SecKeyAlgorithm.ecdsaSignatureMessageX962SHA256
 
@@ -88,23 +98,30 @@ final class Vault {
     ])
   }
 
-  private var keyQuery: [String: Any] {
+  private func keyQuery(_ number: Int) -> [String: Any] {
     scoped([
       kSecClass as String: kSecClassKey,
-      kSecAttrApplicationTag as String: keyTag,
+      kSecAttrApplicationTag as String: keyTag(number),
       kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom,
       kSecAttrKeyClass as String: kSecAttrKeyClassPrivate,
     ])
   }
 
-  private func findKey() throws -> SecKey? {
-    var ask = keyQuery
+  private enum Held {
+    case none
+    /// Something is under the tag that is no key for this algorithm.
+    case unusable
+    case key(SecKey)
+  }
+
+  private func held(_ number: Int) throws -> Held {
+    var ask = keyQuery(number)
     ask[kSecReturnRef as String] = true
     ask[kSecMatchLimit as String] = kSecMatchLimitOne
     var found: CFTypeRef?
     let status = SecItemCopyMatching(ask as CFDictionary, &found)
     if status == errSecItemNotFound {
-      return nil
+      return .none
     }
     guard status == errSecSuccess else {
       throw VaultError(message: "The Keychain refused the key read (\(status))")
@@ -112,16 +129,58 @@ final class Vault {
     if let found, CFGetTypeID(found) == SecKeyGetTypeID() {
       let key = unsafeDowncast(found, to: SecKey.self)
       if SecKeyIsAlgorithmSupported(key, .sign, algorithm), SecKeyCopyPublicKey(key) != nil {
-        return key
+        return .key(key)
       }
     }
-    // A key that cannot sign counts as no key, so the next read makes a new
-    // one. Rejecting would leave the app in a mirror session on every start.
-    let deleted = SecItemDelete(keyQuery as CFDictionary)
+    return .unusable
+  }
+
+  private func deleteKey(_ number: Int) throws {
+    let deleted = SecItemDelete(keyQuery(number) as CFDictionary)
     guard deleted == errSecSuccess || deleted == errSecItemNotFound else {
       throw VaultError(message: "The Keychain refused to delete an unusable key (\(deleted))")
     }
-    return nil
+  }
+
+  /// What the device holds under each number, the newest first. A number
+  /// that holds nothing is left out.
+  private func heldKeys() throws -> [(number: Int, held: Held)] {
+    var all: [(number: Int, held: Held)] = []
+    for number in stride(from: keysMax, through: 1, by: -1) {
+      let found = try held(number)
+      if case .none = found { continue }
+      all.append((number: number, held: found))
+    }
+    return all
+  }
+
+  /// Every key, the newest first. The newest signs, and each still checks the
+  /// values it signed.
+  private func allKeys() throws -> [SecKey] {
+    let all = try heldKeys()
+    guard let newest = all.first else {
+      return []
+    }
+    guard case .key = newest.held else {
+      // A key that cannot sign counts as no key, so the next read makes a new
+      // one. Rejecting would leave the app in a mirror session on every start.
+      // The older keys go with it: with one of them left, the values the
+      // newest signed would read as tampered, not as restored. The newest
+      // goes last, so a delete that fails leaves it for the next call.
+      for (number, _) in all.reversed() {
+        try deleteKey(number)
+      }
+      return []
+    }
+    return all.compactMap { entry in
+      if case .key(let key) = entry.held { return key }
+      return nil
+    }
+  }
+
+  /// The key that signs: the newest.
+  private func findKey() throws -> SecKey? {
+    try allKeys().first
   }
 
   private func level(of key: SecKey) -> String {
@@ -130,10 +189,10 @@ final class Vault {
     return tokenId == (kSecAttrTokenIDSecureEnclave as String) ? "enclave" : "software"
   }
 
-  private func createKey(inEnclave: Bool) -> SecKey? {
+  private func createKey(_ number: Int, inEnclave: Bool) -> SecKey? {
     var privateAttributes: [String: Any] = [
       kSecAttrIsPermanent as String: true,
-      kSecAttrApplicationTag as String: keyTag,
+      kSecAttrApplicationTag as String: keyTag(number),
     ]
     var attributes: [String: Any] = [
       kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom,
@@ -200,7 +259,50 @@ final class Vault {
     if let existing = try findKey() {
       return KeyLevel(level: level(of: existing))
     }
-    let made = createKey(inEnclave: true) ?? createKey(inEnclave: false)
+    let made = createKey(1, inEnclave: true) ?? createKey(1, inEnclave: false)
+    return KeyLevel(level: made.map { level(of: $0) })
+  }
+
+  private func signs(_ key: SecKey) -> Bool {
+    var error: Unmanaged<CFError>?
+    let signature = SecKeyCreateSignature(key, algorithm, Data("vault".utf8) as CFData, &error)
+    error?.release()
+    return signature != nil
+  }
+
+  /// A new key under `number`, kept only when it signs.
+  private func createSigningKey(_ number: Int, inEnclave: Bool) throws -> SecKey? {
+    guard let key = createKey(number, inEnclave: inEnclave) else {
+      return nil
+    }
+    if signs(key) {
+      return key
+    }
+    try deleteKey(number)
+    return nil
+  }
+
+  /// The newest key is there and refused to sign. When it signs after all, it
+  /// stays: the refusal has passed, or another write made this key a moment
+  /// ago. Else this makes its successor and keeps it only when it signs. The
+  /// older keys stay, so every value they signed still checks out. The level
+  /// is nil when the device holds no key, has used up its keys, or cannot make
+  /// one that signs: the newest key then stays the one that signs.
+  func renewKey() throws -> KeyLevel {
+    makeKeyLock.lock()
+    defer { makeKeyLock.unlock() }
+    guard let current = try findKey() else {
+      return KeyLevel(level: nil)
+    }
+    if signs(current) {
+      return KeyLevel(level: level(of: current))
+    }
+    guard let newest = try heldKeys().first?.number, newest < keysMax else {
+      return KeyLevel(level: nil)
+    }
+    let next = newest + 1
+    let made =
+      try createSigningKey(next, inEnclave: true) ?? createSigningKey(next, inEnclave: false)
     return KeyLevel(level: made.map { level(of: $0) })
   }
 
@@ -224,19 +326,23 @@ final class Vault {
     guard let message = Data(base64Encoded: msg) else {
       throw VaultError(message: "verify needs a base64 msg and sig")
     }
-    guard let key = try findKey() else {
+    let keys = try allKeys()
+    guard !keys.isEmpty else {
       throw VaultError(message: "verify found no key")
-    }
-    guard let publicKey = SecKeyCopyPublicKey(key) else {
-      throw VaultError(message: "verify could not read the public key")
     }
     guard let signature = Data(base64Encoded: sig) else {
       return Verified(ok: false)
     }
-    var error: Unmanaged<CFError>?
-    let ok = SecKeyVerifySignature(
-      publicKey, algorithm, message as CFData, signature as CFData, &error)
-    error?.release()
+    let ok = keys.contains { key in
+      guard let publicKey = SecKeyCopyPublicKey(key) else {
+        return false
+      }
+      var error: Unmanaged<CFError>?
+      let made = SecKeyVerifySignature(
+        publicKey, algorithm, message as CFData, signature as CFData, &error)
+      error?.release()
+      return made
+    }
     return Verified(ok: ok)
   }
 }

@@ -14,6 +14,7 @@ Read, write and remove the values this app keeps, read the device mark, ask for 
 - `allow-cloud-status`
 - `allow-cloud-get`
 - `allow-cloud-set`
+- `allow-cloud-connect`
 - `allow-register-listener`
 - `allow-remove-listener`
 
@@ -25,6 +26,32 @@ Read, write and remove the values this app keeps, read the device mark, ask for 
 <th>Description</th>
 </tr>
 
+
+<tr>
+<td>
+
+`keep:allow-cloud-connect`
+
+</td>
+<td>
+
+Enables the cloud_connect command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`keep:deny-cloud-connect`
+
+</td>
+<td>
+
+Denies the cloud_connect command without any pre-configured scope.
+
+</td>
+</tr>
 
 <tr>
 <td>
